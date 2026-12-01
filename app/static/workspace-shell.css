@@ -27,3 +27,6 @@ body[data-section=settings] .workspace>.ws-heading{display:none}
 .an-context{margin-bottom:16px}.an-finance>.an-kpi:nth-child(2){background:linear-gradient(125deg,#144429,#286145);border-color:#286145}.an-finance>.an-kpi:nth-child(2) strong{color:white}.an-finance>.an-kpi:nth-child(2) :is(em,.an-kpi-label){color:#cce2d3}
 .an-method{font-size:12px;color:#6c7f90;margin:18px 0}.an-method>summary{cursor:pointer}.an-method .an-footnote{margin:12px 0;padding:16px;background:#f5f7f9;border-radius:12px}
 @media(max-width:700px){.an-export-menu .an-export-actions{right:0}.ws-settings-layout{gap:16px}.profile-trigger{padding:3px}.topbar{padding-inline:14px}}
+@media(min-width:701px) and (max-width:1150px){.an-finance{grid-template-columns:repeat(3,minmax(0,1fr))}.an-finance>.an-kpi{padding:17px 15px}.an-finance>.an-kpi strong{font-size:23px}.an-finance>.an-kpi .an-kpi-label{font-size:11px}}
+@media(max-width:700px){.an-finance>.an-kpi:last-child{grid-column:1/-1}body>main,.menu-collapsed>main{margin-left:0}.menu-collapsed>.sidebar,body>.sidebar{width:calc(100% - 20px)}}
+@media(min-width:701px) and (max-width:1100px){.profile-copy{display:flex;max-width:125px}.profile-copy>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.profile-copy small{font-size:9px;line-height:1.35}.profile-trigger{gap:6px}.topbar-tools{gap:6px}}
