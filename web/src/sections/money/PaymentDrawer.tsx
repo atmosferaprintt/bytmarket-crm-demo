@@ -38,8 +38,8 @@ export function PaymentDrawer({ paymentId, onClose, onOpen }: { paymentId: ID; o
       <Button
         variant="primary"
         icon={<BadgeCheck />}
-        onClick={() => {
-          const r = confirm(p.id);
+        onClick={async () => {
+          const r = await confirm(p.id);
           if (r.ok) onClose();
         }}
       >

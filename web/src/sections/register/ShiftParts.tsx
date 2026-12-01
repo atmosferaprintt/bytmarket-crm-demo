@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { LockKeyholeOpen } from 'lucide-react';
 import type { Shift } from '../../data/types';
-import { dispatch, useDB } from '../../data/store';
+import { dispatchAsync as dispatch, useDB } from '../../data/store';
 import { indexes, shiftSummary } from '../../data/selectors';
 import { useSession } from '../../roles/session';
 import { Button, Card, Chip, Field, MoneyInput, Notice, fmt, toast } from '../../ui';
@@ -38,12 +38,12 @@ export function OpenShiftCard({ onOpened, className, hideLast, title = 'Смен
   const left = last && last.countedCash !== null ? handOver(last.countedCash, last.openingCash).keep : null;
   const [cash, setCash] = useState<number | ''>('');
   const [error, setError] = useState<string | null>(null);
-  const open = () => {
+  const open = async () => {
     if (cash === '') {
       setError('Пересчитайте деньги в кассе и укажите размен — можно 0 ₽');
       return;
     }
-    const r = dispatch('shift.open', { openingCash: cash }, me.id);
+    const r = await dispatch('shift.open', { openingCash: cash }, me.id);
     if (!r.ok) {
       setError(fixNo(r.error));
       return;

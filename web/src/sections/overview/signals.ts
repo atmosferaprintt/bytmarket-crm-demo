@@ -5,7 +5,7 @@ import type { DB, ID, ISODate, RoleKey, TaskKind, TaskLink } from '../../data/ty
 import type { EntityType } from '../../shell/entities';
 import { clientBalances, courierCash, indexes, shiftSummary, stockIndex } from '../../data/selectors';
 import { diffDays, plusDays } from '../../data/dates';
-import { MISSED_ORDER_FACTOR, URGENT_OVERDUE_DAYS } from '../../data/thresholds';
+import { isBelowMin, MISSED_ORDER_FACTOR, URGENT_OVERDUE_DAYS } from '../../data/thresholds';
 import {
   DEAD_DAYS,
   delayedOrders,
@@ -50,7 +50,7 @@ export const SIGNAL_KINDS: { key: SignalKind; label: string; hint: string }[] = 
   { key: 'reconcile', label: 'Деньги курьеров и кассы', hint: 'Курьер не сдал наличные, в кассе не сошлось при закрытии смены' },
   { key: 'order_delay', label: 'Задержка заказа', hint: 'Заказ не собран, не отгружен или доставка опаздывает' },
   { key: 'receiving', label: 'Расхождения при приёмке', hint: 'Поставщик привёз не столько, сколько заказали, или с браком' },
-  { key: 'stock_low', label: 'Заканчивается', hint: 'Ходовой товар закончится раньше, чем придёт новый' },
+  { key: 'stock_low', label: 'Заканчивается', hint: 'Доступный остаток ниже минимума или товар закончится до поставки' },
   { key: 'missed_order', label: 'Пропустил заказ', hint: 'Постоянный клиент не заказал в привычный срок' },
   { key: 'margin_drop', label: 'Маржа', hint: 'Категории, где маржа упала к прошлому периоду' },
   { key: 'dead_stock', label: 'Без движения', hint: `Товары без продаж ${DEAD_DAYS} дней и дольше` },
@@ -214,9 +214,10 @@ function approveSignals(db: DB, out: Signal[]) {
 function stockSignals(db: DB, today: ISODate, out: Signal[]) {
   const ix = indexes(db);
   const { buyer } = people(db);
-  const list = [...demandIndex(db).values()].filter((d) => isShortage(d) && ix.products.get(d.productId)?.active).sort((a, b) => b.revenue30 - a.revenue30);
+  const list = [...demandIndex(db).values()].filter((d) => { const p = ix.products.get(d.productId); return p?.active && (isBelowMin(d.available, p.minStock) || isShortage(d)); }).sort((a, b) => b.revenue30 - a.revenue30);
   for (const d of list) {
     const p = ix.products.get(d.productId)!;
+    const belowMin = isBelowMin(d.available, p.minStock);
     const cover = d.cover === null ? 0 : Math.floor(d.cover);
     const none = d.available <= 0;
     const atRisk = Math.round(d.daily * p.retailPrice * Math.max(1, d.leadDays + 2 - cover));
@@ -224,15 +225,16 @@ function stockSignals(db: DB, today: ISODate, out: Signal[]) {
       { label: 'Продано за 30 дней', value: pcs(d.sold30) },
       { label: 'Доступно', value: pcs(d.available), tone: none ? 'bad' : undefined },
       { label: 'Ожидается', value: pcs(d.expected) },
+      ...(belowMin ? [{ label: 'Минимум', value: pcs(p.minStock) }] : []),
     ];
     // «хватит на меньше дня» рядом с «доступно 0» — повтор; показываем запас, только если товар есть
-    if (!none) facts.push({ label: 'Хватит на', value: cover < 1 ? 'меньше дня' : days(cover), tone: 'warn' });
+    if (!none && d.cover !== null) facts.push({ label: 'Хватит на', value: cover < 1 ? 'меньше дня' : days(cover), tone: 'warn' });
     out.push({
       id: 'stock_low:' + p.id,
       kind: 'stock_low',
-      severity: (none && d.expected <= 0) || cover < 2 ? 'high' : 'medium',
+      severity: (none && d.expected <= 0) || (d.cover !== null && cover < 2) ? 'high' : 'medium',
       title: none ? `${shortName(p.name)} закончился` : `${shortName(p.name)} заканчивается`,
-      reason: none
+      reason: belowMin ? `Доступно ${pcs(d.available)}, минимум ${pcs(p.minStock)}. Проверьте запас и запланируйте пополнение` : none
         ? `Ходовой товар, продавался по ${perDay(d.daily)} шт в день`
         : `Продаётся по ${perDay(d.daily)} шт в день, поставка идёт ${days(d.leadDays)} — ${cover <= d.leadDays ? 'закончится раньше, чем приедет' : `заказать нужно ${cover - d.leadDays <= 1 ? 'сегодня или завтра' : `в ближайшие ${days(cover - d.leadDays)}`}`}`,
       facts,
@@ -778,7 +780,7 @@ const GROUP_NOUN: Record<SignalKind, (n: number, more: boolean) => string> = {
   reconcile: (n, m) => `${m ? 'Ещё ' : ''}${cnt(n, 'расхождение', 'расхождения', 'расхождений')} по деньгам курьеров и кассы`,
   receiving: (n, m) => `${m ? 'Ещё ' : ''}${cnt(n, 'приёмка', 'приёмки', 'приёмок')} с расхождением`,
   order_delay: (n, m) => `${m ? 'Ещё ' : ''}${cnt(n, 'заказ', 'заказа', 'заказов')} с задержкой`,
-  stock_low: (n, m) => `${m ? 'Ещё ' : ''}${cnt(n, 'ходовой товар заканчивается', 'ходовых товара заканчиваются', 'ходовых товаров заканчиваются')}`,
+  stock_low: (n, m) => `${m ? 'Ещё ' : ''}${cnt(n, 'товар требует пополнения', 'товара требуют пополнения', 'товаров требуют пополнения')}`,
   missed_order: (n, m) => `${m ? 'Ещё ' : ''}${cnt(n, 'клиент пропустил', 'клиента пропустили', 'клиентов пропустили')} привычный заказ`,
   margin_drop: (n, m) => `${m ? 'Ещё ' : ''}${cnt(n, 'категория', 'категории', 'категорий')} с падением маржи`,
   dead_stock: (n, m) => `${m ? 'Ещё ' : ''}${cnt(n, 'товар', 'товара', 'товаров')} без движения ${DEAD_DAYS} дней`,

@@ -65,7 +65,7 @@ export function AcceptPaymentModal({ clientId: initialClient, orderId, onClose, 
     filled.current = false;
   };
 
-  const submit = () => {
+  const submit = async () => {
     if (busy) return;
     setError(null);
     if (!clientId) return setError('Выберите покупателя');
@@ -74,7 +74,7 @@ export function AcceptPaymentModal({ clientId: initialClient, orderId, onClose, 
     setBusy(true);
     const allocations = rows.filter((r) => (split[r.order.id] ?? 0) > 0).map((r) => ({ orderId: r.order.id, amount: split[r.order.id] }));
     const note = [date !== today ? `Оплата от ${fmt.date(date)}` : '', comment.trim()].filter(Boolean).join('. ');
-    const r = run(
+    const r = await run(
       'payment.client',
       {
         clientId,
@@ -135,8 +135,9 @@ export function AcceptPaymentModal({ clientId: initialClient, orderId, onClose, 
               }}
             />
             <AccountField value={account} onChange={setAccount} showBalance={false} />
-            <DateField value={date} onChange={setDate} min={db.meta.startDate} max={today} />
+            <DateField label="Дата по документу" value={date} onChange={setDate} min={db.meta.startDate} max={today} />
           </div>
+          <p className="t-12 muted">Оплата проводится сегодняшним числом. Дата по документу сохраняется в комментарии.</p>
           {quick.length ? (
             <div className="row" style={{ flexWrap: 'wrap', marginTop: -6 }} data-hint="money.accept.quick">
               {quick.map((q) => (

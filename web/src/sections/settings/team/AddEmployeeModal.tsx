@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { UserPlus } from 'lucide-react';
 import { Button, Field, IconTile, Input, Modal, Notice, toast } from '../../../ui';
-import { dispatch, useDB } from '../../../data/store';
+import { dispatchAsync as dispatch, useDB } from '../../../data/store';
 import { ops } from '../../../data/ops';
 import type { ID, RoleKey } from '../../../data/types';
 import { useSession } from '../../../roles/session';
@@ -27,14 +27,14 @@ export function AddEmployeeModal({ onClose, onCreated }: { onClose: () => void; 
   const phoneErr = !phoneNorm ? 'Телефон: 11 цифр, например +7 917 123-45-67' : db.employees.some((e) => e.phone === phoneNorm) ? 'Этот телефон уже у другого сотрудника' : null;
   const rolesErr = roles.length ? null : 'Выберите хотя бы одну роль';
 
-  const submit = () => {
+  const submit = async () => {
     setTried(true);
     if (nameErr || phoneErr || rolesErr) return;
     if (!(CREATE_OP in ops)) {
       setError('Сохранение новых сотрудников пока не подключено. Роли и доступ тех, кто уже работает, меняются в их карточке.');
       return;
     }
-    const r = (dispatch as unknown as LooseDispatch)(CREATE_OP, { name: name.trim().replace(/\s+/g, ' '), phone: phoneNorm, roles, hiredAt }, me.id);
+    const r = await (dispatch as unknown as LooseDispatch)(CREATE_OP, { name: name.trim().replace(/\s+/g, ' '), phone: phoneNorm, roles, hiredAt }, me.id);
     if (!r.ok) {
       setError(r.error);
       return;

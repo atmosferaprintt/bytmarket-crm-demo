@@ -93,8 +93,8 @@ export default function Home() {
   const inWork = data.todayPick.length - notStarted;
   const courierName = (id: string | null | undefined) => (id ? ix.employees.get(id)?.short ?? ix.employees.get(id)?.name ?? null : null);
 
-  const completeTask = (id: string) => {
-    const r = act('task.complete', { taskId: id }, me.id);
+  const completeTask = async (id: string) => {
+    const r = await act('task.complete', { taskId: id }, me.id);
     if (!r.ok) return toast(r.error, 'error');
     toast('Задача выполнена');
   };

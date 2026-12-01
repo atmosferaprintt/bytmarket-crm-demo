@@ -5,7 +5,8 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCheck, MessageCircle, Zap } from 'lucide-react';
 import type { ChatMessage, WaAutoKey } from '../../data/types';
 import { WA_AUTO_KEYS } from '../../data/types';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { isServerMode } from '../../data/remote';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import { useSession } from '../../roles/session';
 import { Button, ConfirmButton, IconTile, StatList, StatRow, StatusChip, Switch, cx, fmt, toast } from '../../ui';
 import { WA_AUTO_META } from '../../data/whatsapp';
@@ -42,19 +43,21 @@ export function WhatsAppCard() {
     return { msgs7, auto7, latest, waiting, chatOrders: fromChat.length, chatSum: fromChat.reduce((s, o) => s + o.total, 0) };
   }, [db, version, today]);
 
-  const toggle = (k: WaAutoKey, v: boolean) => {
-    const r = dispatch('settings.whatsapp', { auto: { [k]: v } }, me.id);
+  const toggle = async (k: WaAutoKey, v: boolean) => {
+    const r = await dispatch('settings.whatsapp', { auto: { [k]: v } }, me.id);
     if (!r.ok) return toast(r.error, 'error');
     toast(`Автосообщение «${WA_AUTO_META[k].label}» ${v ? 'включено' : 'выключено'}`);
   };
-  const connect = (v: boolean) => {
-    const r = dispatch('settings.whatsapp', { connected: v }, me.id);
+  const connect = async (v: boolean) => {
+    const r = await dispatch('settings.whatsapp', { connected: v }, me.id);
     if (!r.ok) return toast(r.error, 'error');
     toast(v ? 'WhatsApp подключён' : 'WhatsApp отключён: сообщения не приходят и не отправляются');
   };
 
   const sample = d.latest.get(sel);
   const client = sample ? db.clients.find((c) => db.chats.some((ch) => ch.clientId === c.id && ch.messages.includes(sample))) : undefined;
+
+  if (isServerMode) return <section className="card set-int is-wide"><div className="set-int-title">WhatsApp</div><p>Интеграция ещё не подключена. Отправка сообщений и автосообщения недоступны.</p></section>;
 
   return (
     <section className="card set-int is-wide">

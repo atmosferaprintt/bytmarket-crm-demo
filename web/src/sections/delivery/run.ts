@@ -4,7 +4,7 @@
    место вызова пишет само в okText. */
 import { useCallback } from 'react';
 import type { ID } from '../../data/types';
-import { dispatch } from '../../data/store';
+import { dispatchAsync as dispatch } from '../../data/store';
 import { useSession } from '../../roles/session';
 import { toast } from '../../ui';
 
@@ -24,8 +24,8 @@ function courierInfo(info: string): string {
 export function useRun() {
   const { me, role } = useSession();
   return useCallback(
-    (type: string, payload: unknown, okText: string, opts: RunOpts = {}): { ok: boolean; id?: ID; info?: string; error?: string } => {
-      const r = dispatch(type as never, payload as never, me.id) as { ok: boolean; id?: ID; info?: string; error?: string };
+    async (type: string, payload: unknown, okText: string, opts: RunOpts = {}): Promise<{ ok: boolean; id?: ID; info?: string; error?: string }> => {
+      const r = await dispatch(type as never, payload as never, me.id) as { ok: boolean; id?: ID; info?: string; error?: string };
       if (!r.ok) {
         toast(r.error ?? 'Не получилось', 'error');
         return { ok: false, error: r.error };

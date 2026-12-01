@@ -1,9 +1,10 @@
+import { costDataLabel } from './costDisplay';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronRight, FileSpreadsheet, Info, Printer, RefreshCw } from 'lucide-react';
 import { PageHeader } from '../../shell/PageHeader';
 import { EntityLink, useOpenEntity } from '../../shell/entities';
-import { Card, Chip, EmptyState, MoreMenu, Segmented, cx, fmt, toast } from '../../ui';
+import { Card, Chip, Notice, EmptyState, MoreMenu, Segmented, cx, fmt, toast } from '../../ui';
 import { ChartLegend, ComboChart, PlanMeter } from '../../ui/charts';
 import { nowDemo, useDB, useDBVersion } from '../../data/store';
 import { useSession } from '../../roles/session';
@@ -52,7 +53,9 @@ export default function OwnerHome() {
   const s = d.sales;
   const ps = d.prevSales;
   const seeProfit = can('seeProfit');
-  const incomplete = s.costKnownShare < 0.999;
+  const costLabel = costDataLabel(s.costKnownShare);
+  const incomplete = !!costLabel;
+  const previousIncomplete = ps ? !!costDataLabel(ps.costKnownShare) : false;
   const curLabel = curName(period, today);
   const prevLabel = prevName(period);
   const q = periodQuery({ from: d.from, to: d.to });
@@ -69,10 +72,10 @@ export default function OwnerHome() {
       [`Выполнено плана ${monthGen(d.plan.month)}, %`, d.plan.pct, null],
     ];
     if (seeProfit) {
-      rows.push(['Валовая прибыль, ₽', Math.round(s.grossProfit), ps ? Math.round(ps.grossProfit) : null]);
-      rows.push(['Маржа, %', Math.round(s.marginPct * 10) / 10, ps ? Math.round(ps.marginPct * 10) / 10 : null]);
+      rows.push(['Валовая прибыль, ₽', costLabel ?? Math.round(s.grossProfit), ps ? costDataLabel(ps.costKnownShare) ?? Math.round(ps.grossProfit) : null]);
+      rows.push(['Маржа, %', costLabel ?? Math.round(s.marginPct * 10) / 10, ps ? costDataLabel(ps.costKnownShare) ?? Math.round(ps.marginPct * 10) / 10 : null]);
       rows.push(['Расходы, ₽', d.expenses.total, d.prevExpenses]);
-      rows.push(['Прибыль после расходов, ₽', Math.round(net), prevNet !== null ? Math.round(prevNet) : null]);
+      rows.push(['После учтённых расходов, ₽', costLabel ?? Math.round(net), prevNet !== null ? (previousIncomplete ? "Неполные данные" : Math.round(prevNet)) : null]);
     }
     rows.push(['Поступило денег, ₽', d.cash.total, d.prevCash]);
     rows.push([]);
@@ -165,15 +168,15 @@ export default function OwnerHome() {
                 {incomplete ? <Info className="ov-info" aria-label="Неполные данные" /> : null}
               </span>
             }
-            value={fmt.money(s.grossProfit)}
+            value={costLabel ?? fmt.money(s.grossProfit)}
             hint="overview.profit"
-            d={delta(s.grossProfit, ps?.grossProfit ?? null)}
+            d={!incomplete && !previousIncomplete ? delta(s.grossProfit, ps?.grossProfit ?? null) : null}
             onClick={() => navigate(`/reports?${q}`)}
             extra={
               <div className="ov-kpi-line">
                 <span>Маржа</span>
-                <b>{fmt.pct(s.marginPct)}</b>
-                {marginPp !== null ? <span className={marginPp > 0.05 ? 'c-ok' : marginPp < -0.05 ? 'c-bad' : undefined}>{ppText(marginPp)}</span> : null}
+                <b>{costLabel ?? fmt.pct(s.marginPct)}</b>
+                {!incomplete && !previousIncomplete && marginPp !== null ? <span className={marginPp > 0.05 ? 'c-ok' : marginPp < -0.05 ? 'c-bad' : undefined}>{ppText(marginPp)}</span> : null}
               </div>
             }
           />
@@ -276,6 +279,7 @@ export default function OwnerHome() {
             ariaLabel={`${series === 'all' ? 'Продажи' : series === 'retail' ? 'Розничные продажи' : 'Оптовые продажи'}: ${curLabel.toLowerCase()} столбцами, ${prevLabel.toLowerCase()} линией`}
             markKey={period.kind === 'today' ? undefined : today}
           />
+          {seeProfit && incomplete ? <Notice tone="warn">Себестоимость указана не для всех проданных товаров. Прибыль, маржа и результат после расходов не определены. Выручка показана полностью.</Notice> : null}
           <div className="ov-split-wrap">
             <div className="ov-split">
               <SplitItem label="Розница" value={fmt.money(s.retail)} d={delta(s.retail, ps?.retail ?? null)} />
@@ -284,22 +288,22 @@ export default function OwnerHome() {
             </div>
             {seeProfit ? (
               <div className="ov-split">
-                <SplitItem label="Валовая прибыль" value={fmt.money(s.grossProfit)} d={delta(s.grossProfit, ps?.grossProfit ?? null)} title="Выручка минус себестоимость проданного" />
+                <SplitItem label="Валовая прибыль" value={costLabel ?? fmt.money(s.grossProfit)} d={!incomplete && !previousIncomplete ? delta(s.grossProfit, ps?.grossProfit ?? null) : null} title="Выручка минус себестоимость проданного" />
                 <SplitItem
                   label="Расходы"
                   value={fmt.money(d.expenses.total)}
                   d={delta(d.expenses.total, d.prevExpenses)}
                   good="down"
                   onClick={() => navigate(`/money/expenses?${q}`)}
-                  title={d.expenses.byCategory.length ? `Из журнала денег: ${d.expenses.byCategory.slice(0, 4).map((x) => `${x.category.toLowerCase()} ${fmt.money(x.amount)}`).join(', ')}` : 'Расходов за период не было'}
+                  title={d.expenses.byCategory.length ? `Из журнала денег: ${d.expenses.byCategory.slice(0, 4).map((x) => `${x.category.toLowerCase()} ${fmt.money(x.amount)}`).join(', ')}` : 'Расходы за период не внесены'}
                 />
                 <SplitItem
-                  label="После расходов"
+                  label="После учтённых расходов"
                   hint="overview.net"
-                  value={fmt.money(net)}
-                  d={delta(net, prevNet)}
+                  value={costLabel ?? fmt.money(net)}
+                  d={!incomplete && !previousIncomplete ? delta(net, prevNet) : null}
                   tone={net < 0 ? 'bad' : undefined}
-                  title="Валовая прибыль минус расходы за период из журнала денег: аренда, зарплата, топливо, недостачи"
+                  title="Валовая прибыль минус внесённые расходы за период из журнала денег. Не является расчётом чистой прибыли: не учитывает невнесённые расходы и налоги. Учтены: аренда, зарплата, топливо, недостачи"
                 />
               </div>
             ) : null}

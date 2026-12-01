@@ -5,6 +5,7 @@ import { SectionFrame } from './shell/SectionFrame';
 import { SessionProvider, useSession } from './roles/session';
 import type { SectionKey } from './roles/roles';
 import { sectionByKey } from './shell/nav';
+import { AuthGate } from './auth/AuthGate';
 
 const SECTION_MODULES: Record<SectionKey, LazyExoticComponent<ComponentType>> = {
   overview: lazy(() => import('./sections/overview')),
@@ -50,10 +51,10 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <HashRouter>
+    <AuthGate><HashRouter>
       <SessionProvider>
         <AppRoutes />
       </SessionProvider>
-    </HashRouter>
+    </HashRouter></AuthGate>
   );
 }

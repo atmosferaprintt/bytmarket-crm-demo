@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { RotateCcw, ShieldCheck, Trash2, Undo2 } from 'lucide-react';
 import type { DB, QuarantineItem, WriteoffReason } from '../../data/types';
 import { LOCATION_NAMES, WRITEOFF_REASONS } from '../../data/types';
-import { useDB, useDBVersion } from '../../data/store';
+import { getDB, useDB, useDBVersion } from '../../data/store';
 import { indexes } from '../../data/selectors';
 import { get } from '../../data/idx';
 import { useSession } from '../../roles/session';
@@ -73,26 +73,26 @@ function DecisionModal({ q, kind, onClose }: { q: QuarantineItem; kind: Decision
   const [error, setError] = useState<string | null>(null);
   const where = q.location === 'shop' ? 'в магазине' : 'на складе';
 
-  const submit = () => {
+  const submit = async () => {
     setError(null);
     if (kind === 'release') {
-      const r = act('quarantine.release', { itemId: q.id, comment: comment.trim() || undefined }, me.id);
+      const r = await act('quarantine.release', { itemId: q.id, comment: comment.trim() || undefined }, me.id);
       if (!r.ok) return setError(r.error);
       toast(r.info ?? 'Возвращено в продажу');
       return onClose();
     }
     if (kind === 'writeoff') {
-      const r = act('quarantine.writeoff', { itemId: q.id, reason, comment: comment.trim() || undefined }, me.id);
+      const r = await act('quarantine.writeoff', { itemId: q.id, reason, comment: comment.trim() || undefined }, me.id);
       if (!r.ok) return setError(r.error);
-      const doc = r.id ? get(db, 'stockDocs', r.id) : undefined;
+      const doc = r.id ? get(getDB(), 'stockDocs', r.id) : undefined;
       toast(`Списано ${fmt.qty(q.qty)}${doc ? `, документ № ${doc.number}` : ''}`);
       return onClose();
     }
     if (!supplier) return setError('Поставщик не найден — оформите обычное списание');
     if (!acc) return setError('В программе нет бухгалтера — некому передать возврат');
-    const r = act('quarantine.writeoff', { itemId: q.id, reason: 'supplier_return', comment: comment.trim() || `Возврат поставщику ${supplier.name} по закупке № ${pu?.number}: ${q.reason}` }, me.id);
+    const r = await act('quarantine.writeoff', { itemId: q.id, reason: 'supplier_return', comment: comment.trim() || `Возврат поставщику ${supplier.name} по закупке № ${pu?.number}: ${q.reason}` }, me.id);
     if (!r.ok) return setError(r.error);
-    const t = act(
+    const t = await act(
       'task.create',
       {
         title: `Учесть возврат поставщику ${supplier.name}: ${fmt.qty(q.qty)} на ${fmt.money(sum)} · ${p ? shortName(p) : 'товар'}, закупка № ${pu?.number}`,

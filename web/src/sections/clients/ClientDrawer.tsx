@@ -14,7 +14,7 @@ import { approvalTask } from '../sales/lib';
 import { actFile, textReminder } from '../../data/whatsapp';
 import type { Client, Order, Payment, Task, Visit } from '../../data/types';
 import { PAY_METHOD_NAMES } from '../../data/types';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import { clientBalance, indexes, orderPayment } from '../../data/selectors';
 import { useSession } from '../../roles/session';
 import { useScoped } from '../../roles/scope';
@@ -674,8 +674,8 @@ function TasksTab({ tasks, onNew }: { tasks: Task[]; onNew: () => void }) {
   const { me } = useSession();
   const idx = indexes(db);
   const today = db.meta.today;
-  const toggle = (t: Task) => {
-    const r = dispatch(t.state === 'open' ? 'task.complete' : 'task.reopen', { taskId: t.id }, me.id);
+  const toggle = async (t: Task) => {
+    const r = await dispatch(t.state === 'open' ? 'task.complete' : 'task.reopen', { taskId: t.id }, me.id);
     if (!r.ok) toast(r.error, 'error');
     else toast(t.state === 'open' ? 'Задача выполнена' : 'Задача снова открыта');
   };

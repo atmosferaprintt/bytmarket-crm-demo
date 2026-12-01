@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Eye, Lock, Unlock } from 'lucide-react';
 import { Avatar, Button, Chip, ConfirmButton, Drawer, EmptyState, Field, Input, MoreMenu, Notice, StatList, StatRow, StatusChip, fmt, toast } from '../../../ui';
-import { dispatch, useDB, useDBVersion } from '../../../data/store';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../../data/store';
 import type { ID, RoleKey } from '../../../data/types';
 import { ROLES } from '../../../roles/roles';
 import { useSession } from '../../../roles/session';
@@ -50,7 +50,7 @@ export function EmployeeDrawer({ employeeId, onClose }: { employeeId: ID; onClos
   const rolesChanged = roles.join() !== e.roles.join();
   const dirty = rolesChanged || phoneChanged;
 
-  const save = () => {
+  const save = async () => {
     if (!roles.length) {
       setError('Оставьте хотя бы одну роль');
       return;
@@ -62,7 +62,7 @@ export function EmployeeDrawer({ employeeId, onClose }: { employeeId: ID; onClos
     const patch: { roles?: RoleKey[]; phone?: string } = {};
     if (rolesChanged) patch.roles = roles;
     if (phoneChanged && phoneNorm) patch.phone = phoneNorm;
-    const r = dispatch('employee.update', { employeeId: e.id, patch }, me.id);
+    const r = await dispatch('employee.update', { employeeId: e.id, patch }, me.id);
     if (!r.ok) {
       setError(r.error);
       return;
@@ -71,8 +71,8 @@ export function EmployeeDrawer({ employeeId, onClose }: { employeeId: ID; onClos
     toast('Сотрудник сохранён');
   };
 
-  const setActive = (active: boolean) => {
-    const r = dispatch('employee.update', { employeeId: e.id, patch: { active } }, me.id);
+  const setActive = async (active: boolean) => {
+    const r = await dispatch('employee.update', { employeeId: e.id, patch: { active } }, me.id);
     if (!r.ok) {
       toast(r.error, 'error');
       return;

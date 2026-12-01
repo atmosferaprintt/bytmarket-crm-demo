@@ -1,6 +1,6 @@
 /* Просьба складу перенести товар в магазин: задача вида move_to_shop. Закрывается сама, когда склад переносит товар. */
 import type { DB, Employee, ID, Product, Task } from '../../data/types';
-import { dispatch } from '../../data/store';
+import { dispatchAsync as dispatch } from '../../data/store';
 import { fmt } from '../../ui';
 import { movePack, stockLineOf } from '../stock/calc';
 import { cartName } from './lib';
@@ -43,7 +43,7 @@ export function moveQty(db: DB, p: Product, want = 0): number {
 
 export type MoveResult = { ok: true; text: string; already?: boolean } | { ok: false; error: string };
 
-export function requestMoveToShop(db: DB, actorId: ID, p: Product, qty: number): MoveResult {
+export async function requestMoveToShop(db: DB, actorId: ID, p: Product, qty: number): Promise<MoveResult> {
   const ex = openMoveTask(db, p.id);
   if (ex) {
     const who = db.employees.find((e) => e.id === ex.assigneeId);
@@ -52,7 +52,7 @@ export function requestMoveToShop(db: DB, actorId: ID, p: Product, qty: number):
   const w = warehouseWorker(db);
   if (!w) return { ok: false, error: 'На складе сейчас никого нет — передайте просьбу владельцу' };
   if (qty <= 0) return { ok: false, error: `${cartName(p)}: на складе тоже нет` };
-  const r = dispatch(
+  const r = await dispatch(
     'task.create',
     {
       title: `${MOVE_PREFIX}: ${p.name} — ${fmt.qty(qty)}`,

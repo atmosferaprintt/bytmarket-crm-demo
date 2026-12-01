@@ -174,10 +174,10 @@ export function ActModal({ s, onClose }: { s: Supplier; onClose: () => void }) {
     </div>
   );
 
-  const doPrint = () => {
+  const doPrint = async () => {
     printer.print(sheet);
     if (task && closeTask) {
-      const r = act('task.complete', { taskId: task.id }, me.id);
+      const r = await act('task.complete', { taskId: task.id }, me.id);
       if (!r.ok) return toast(r.error, 'error');
       toast(`Акт сверки отправлен на печать. Задача «${task.title}» выполнена`);
     } else toast('Акт сверки отправлен на печать');

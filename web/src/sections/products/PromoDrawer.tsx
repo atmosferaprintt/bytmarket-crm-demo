@@ -1,6 +1,6 @@
 /* Карточка акции в боковой панели: условия, товары с ценой по акции, продажи, включить / выключить. */
 import { useMemo } from 'react';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import { indexes } from '../../data/selectors';
 import { useSession } from '../../roles/session';
 import { EntityLink } from '../../shell/entities';
@@ -27,8 +27,8 @@ export default function PromoDrawer({ id, onClose }: { id: string; onClose: () =
   const priceType = pr.audience === 'wholesale' ? 'wholesale' : 'retail';
   const minPct = db.settings.minMarginPct;
 
-  const toggle = (active: boolean) => {
-    const r = dispatch('promo.toggle', { promoId: pr.id, active }, me.id);
+  const toggle = async (active: boolean) => {
+    const r = await dispatch('promo.toggle', { promoId: pr.id, active }, me.id);
     if (!r.ok) return toast(r.error, 'error');
     toast(active ? 'Акция включена' : 'Акция выключена');
   };

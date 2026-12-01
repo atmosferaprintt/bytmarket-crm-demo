@@ -79,7 +79,7 @@ export function AssignDeliveryModal({ orderId, deliveryId, onClose, onDone }: As
   const intervals = INTERVALS.includes(interval) ? INTERVALS : [interval, ...INTERVALS];
   const feeNum = fee === '' ? 0 : fee;
 
-  const submit = () => {
+  const submit = async () => {
     setError(null);
     if (editing && existing) {
       if (existing.state === 'on_way') {
@@ -95,9 +95,9 @@ export function AssignDeliveryModal({ orderId, deliveryId, onClose, onDone }: As
       if (dateChanged || !courierId) {
         const payload: { deliveryId: ID; date: ISODate; interval: string; courierId?: ID } = { deliveryId: existing.id, date, interval };
         if (courierId) payload.courierId = courierId;
-        r = run('delivery.reschedule', payload, `Доставка № ${existing.number}: ${dayLabel(date, c).toLowerCase()}, ${interval}`);
+        r = await run('delivery.reschedule', payload, `Доставка № ${existing.number}: ${dayLabel(date, c).toLowerCase()}, ${interval}`);
       } else if (courierId !== existing.courierId) {
-        r = run('delivery.assign', { deliveryId: existing.id, courierId, date, interval }, `Доставка № ${existing.number}: курьер ${ix.employees.get(courierId)?.short ?? ''}`);
+        r = await run('delivery.assign', { deliveryId: existing.id, courierId, date, interval }, `Доставка № ${existing.number}: курьер ${ix.employees.get(courierId)?.short ?? ''}`);
       } else {
         onClose();
         return;
@@ -123,7 +123,7 @@ export function AssignDeliveryModal({ orderId, deliveryId, onClose, onDone }: As
       comment: comment.trim(),
     };
     if (courierId) payload.courierId = courierId;
-    const r = run('delivery.create', payload, courierId ? `Доставка оформлена: ${ix.employees.get(courierId)?.short ?? 'курьер'}, ${dayLabel(date, c).toLowerCase()}` : 'Доставка оформлена, ждёт назначения курьера');
+    const r = await run('delivery.create', payload, courierId ? `Доставка оформлена: ${ix.employees.get(courierId)?.short ?? 'курьер'}, ${dayLabel(date, c).toLowerCase()}` : 'Доставка оформлена, ждёт назначения курьера');
     if (r.ok) {
       if (r.id) onDone?.(r.id);
       onClose();

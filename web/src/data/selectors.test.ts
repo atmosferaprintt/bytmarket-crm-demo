@@ -138,3 +138,23 @@ describe('продажи', () => {
     expect(cat.revenue).toBeLessThan(s.revenue);
   });
 });
+
+describe('ожидающая оплата клиента', () => {
+  it('учитывает весь перевод, включая нераспределённый остаток, без двойного счёта строк заказа', () => {
+    const copy = structuredClone(db);
+    const order = copy.orders[0];
+    const template = copy.payments.find(p => p.kind === 'client')!;
+    copy.payments = [
+      { ...template, id: 'pending-partial', clientId: order.clientId, amount: 1000, status: 'pending', allocations: [{ orderId: order.id, amount: 400 }] },
+      { ...template, id: 'pending-free', clientId: order.clientId, amount: 200, status: 'pending', allocations: [] },
+      { ...template, id: 'posted-free', clientId: order.clientId, amount: 300, status: 'posted', allocations: [] },
+      { ...template, id: 'unknown', clientId: null, amount: 500, status: 'unidentified', allocations: [] },
+    ];
+    expect(orderPayment(copy, order).pending).toBe(400);
+    expect(clientBalance(copy, order.clientId).pending).toBe(1200);
+    copy.payments[0].status = 'posted';
+    copy.meta.version++;
+    expect(clientBalance(copy, order.clientId).pending).toBe(200);
+    expect(orderPayment(copy, order).pending).toBe(0);
+  });
+});

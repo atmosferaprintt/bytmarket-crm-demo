@@ -4,6 +4,7 @@ import { Check, Clock, HardDrive, Landmark, Layers, RotateCcw, ScanBarcode } fro
 import { PageHeader } from '../../shell/PageHeader';
 import { Button, Card, ConfirmButton, IconTile, StatList, StatRow, StatusChip, cx, fmt, toast, type Tone } from '../../ui';
 import { resetDemo, useDB, useDBVersion } from '../../data/store';
+import { isServerMode } from '../../data/remote';
 import { WhatsAppCard } from './WhatsAppCard';
 
 function IntCard({
@@ -119,7 +120,7 @@ export function IntegrationsPage() {
             title="Банк"
             hint="settings.bank"
             chip={{ label: 'Вручную', tone: 'neutral' }}
-            what="Переводы бухгалтер подтверждает по выписке банка. Пока перевод не подтверждён, долг клиента не закрыт."
+            what="Получение перевода подтверждается вручную по выписке банка. Пока перевод не подтверждён, он не считается полученной оплатой."
             foot={<Button onClick={() => navigate('/money')}>Открыть журнал денег</Button>}
           >
             <StatList>
@@ -150,10 +151,10 @@ export function IntegrationsPage() {
           icon={<HardDrive />}
           title="Резервная копия"
           hint="settings.backup"
-          chip={{ label: 'В этом браузере', tone: 'info' }}
-          what="Все записи хранятся в этом браузере на этом компьютере. Если очистить данные браузера, изменения пропадут."
+          chip={{ label: isServerMode ? 'Общая база на сервере' : 'В этом браузере', tone: 'info' }}
+          what={isServerMode ? 'Изменения сохраняются на сервере и доступны после входа с другого устройства. Автоматические внешние копии пока не настроены.' : 'Все записи хранятся в этом браузере на этом компьютере. Если очистить данные браузера, изменения пропадут.'}
           foot={
-            <ConfirmButton
+            !isServerMode ? <ConfirmButton
               data-hint="settings.reset"
               icon={<RotateCcw />}
               confirmText="Стереть все изменения и вернуть исходные данные?"
@@ -163,7 +164,7 @@ export function IntegrationsPage() {
               }}
             >
               Вернуть исходные данные
-            </ConfirmButton>
+            </ConfirmButton> : undefined
           }
         >
           <div className="grid-2" style={{ gap: 20 }}>
@@ -174,7 +175,7 @@ export function IntegrationsPage() {
               <StatRow label="Записей в журнале изменений" value={fmt.num(db.audit.length)} />
             </StatList>
             <Points
-              label="Для настоящей работы"
+              label={isServerMode ? 'Перед запуском на складе' : 'Для настоящей работы'}
               icon={<Clock />}
               items={['Копия раз в сутки на отдельный сервер, не там, где работает программа', 'Раз в месяц — проверка, что копия восстанавливается', 'Хранить копии за последние 30 дней']}
             />

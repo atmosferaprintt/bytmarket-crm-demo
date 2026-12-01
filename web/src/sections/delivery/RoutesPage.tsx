@@ -2,7 +2,7 @@
 import { useMemo } from 'react';
 import { ChevronDown, ChevronUp, Navigation, Phone, UserPlus } from 'lucide-react';
 import type { Delivery } from '../../data/types';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import { courierCash, indexes } from '../../data/selectors';
 import { useSession } from '../../roles/session';
 import { PageHeader } from '../../shell/PageHeader';
@@ -111,7 +111,7 @@ function RouteColumn({ load, c, canMove, future }: { load: CourierLoad; c: Clock
   const routePts = remaining.length ? remaining : load.list;
   const movable = load.list.filter((d) => d.state === 'assigned');
 
-  const move = (d: Delivery, dir: -1 | 1) => {
+  const move = async (d: Delivery, dir: -1 | 1) => {
     const i = movable.indexOf(d);
     const other = movable[i + dir];
     if (!other) return;
@@ -121,12 +121,12 @@ function RouteColumn({ load, c, canMove, future }: { load: CourierLoad; c: Clock
       a = dir < 0 ? Math.max(1, b - 1) : b + 1;
       if (a === b) b = a + 1;
     }
-    const r1 = dispatch('delivery.assign' as never, { deliveryId: d.id, courierId: load.courier.id, routeOrder: a } as never, me.id) as { ok: boolean; error?: string };
+    const r1 = await dispatch('delivery.assign' as never, { deliveryId: d.id, courierId: load.courier.id, routeOrder: a } as never, me.id) as { ok: boolean; error?: string };
     if (!r1.ok) {
       toast(r1.error ?? 'Не получилось', 'error');
       return;
     }
-    const r2 = dispatch('delivery.assign' as never, { deliveryId: other.id, courierId: load.courier.id, routeOrder: b } as never, me.id) as { ok: boolean; error?: string };
+    const r2 = await dispatch('delivery.assign' as never, { deliveryId: other.id, courierId: load.courier.id, routeOrder: b } as never, me.id) as { ok: boolean; error?: string };
     if (!r2.ok) toast(r2.error ?? 'Не получилось', 'error');
     else toast(`Маршрут ${load.courier.short}: ${d.address} — ${dir < 0 ? 'раньше' : 'позже'}`);
   };

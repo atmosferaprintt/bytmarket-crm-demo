@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CalendarPlus } from 'lucide-react';
 import type { ID } from '../../data/types';
-import { dispatch, useDB } from '../../data/store';
+import { dispatchAsync as dispatch, useDB } from '../../data/store';
 import { useSession } from '../../roles/session';
 import { Button, Field, Input, Modal, Notice, Select, fmt, toast } from '../../ui';
 import { repList } from './lib';
@@ -30,7 +30,7 @@ export function PlanVisitModal({ repId: fixedRep, clientId: fixedClient, date: f
 
   const repLocked = role === 'rep' || !!fixedRep || !!fixedClient;
 
-  const submit = () => {
+  const submit = async () => {
     setError(null);
     if (!clientId) {
       setError('Выберите клиента');
@@ -40,7 +40,7 @@ export function PlanVisitModal({ repId: fixedRep, clientId: fixedClient, date: f
       setError('Дата визита уже прошла: выберите сегодня или позже');
       return;
     }
-    const r = dispatch('visit.plan', { repId, clientId, pointId: pointId || undefined, date, time, comment: comment.trim() }, me.id);
+    const r = await dispatch('visit.plan', { repId, clientId, pointId: pointId || undefined, date, time, comment: comment.trim() }, me.id);
     if (!r.ok) {
       setError(r.error);
       return;

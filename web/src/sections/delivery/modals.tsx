@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { Check, MapPin, UserX } from 'lucide-react';
 import type { Delivery, ID, ISODate } from '../../data/types';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import { indexes } from '../../data/selectors';
 import { useSession } from '../../roles/session';
 import { Avatar, Button, Chip, EmptyState, Field, Modal, MoneyInput, Notice, Segmented, Select, Textarea, cx, fmt, toast } from '../../ui';
@@ -172,7 +172,7 @@ export function AssignCourierModal({ id, mode, onClose }: { id: ID; mode: 'assig
   };
   const moved = interval !== d.interval;
 
-  const submit = () => {
+  const submit = async () => {
     if (!courierId) {
       setError('Выберите курьера');
       return;
@@ -182,7 +182,7 @@ export function AssignCourierModal({ id, mode, onClose }: { id: ID; mode: 'assig
       return;
     }
     const courier = loads.find((l) => l.courier.id === courierId)?.courier;
-    const r = run('delivery.assign', { deliveryId: d.id, courierId, date, interval }, `Доставка № ${d.number}: ${courier?.short ?? 'курьер'}, ${dayLabel(date, c).toLowerCase()}, ${interval}`);
+    const r = await run('delivery.assign', { deliveryId: d.id, courierId, date, interval }, `Доставка № ${d.number}: ${courier?.short ?? 'курьер'}, ${dayLabel(date, c).toLowerCase()}, ${interval}`);
     if (r.ok) onClose();
     else setError(r.error ?? null);
   };
@@ -265,7 +265,7 @@ export function RescheduleModal({ id, onClose }: { id: ID; onClose: () => void }
     setIv((iv) => intervalFor(iv, v, c));
   };
 
-  const submit = () => {
+  const submit = async () => {
     const text = comment.trim();
     if (!reason && !retry) {
       setError('Выберите причину переноса');
@@ -289,7 +289,7 @@ export function RescheduleModal({ id, onClose }: { id: ID; onClose: () => void }
     const payload: { deliveryId: ID; date: ISODate; interval: string; courierId?: ID; reason: string } = { deliveryId: d.id, date, interval, reason: why };
     if (courierId) payload.courierId = courierId;
     const courier = courierId ? loads.find((l) => l.courier.id === courierId)?.courier : undefined;
-    const r = run(
+    const r = await run(
       'delivery.reschedule',
       payload,
       `Доставка № ${d.number}: ${dayLabel(date, c).toLowerCase()}, ${interval}${courier ? `, ${courier.short}` : ', ждёт назначения курьера'}`,
@@ -389,8 +389,8 @@ export function ReturnModal({ id, onClose }: { id: ID; onClose: () => void }) {
   const pcs = lines.reduce((z, l) => z + l.shipped, 0);
   const fail = lastFail(d);
 
-  const submit = () => {
-    const r = run('delivery.returnToStock', { deliveryId: d.id, comment: comment.trim() || undefined }, `Доставка № ${d.number}: товар возвращён на склад`);
+  const submit = async () => {
+    const r = await run('delivery.returnToStock', { deliveryId: d.id, comment: comment.trim() || undefined }, `Доставка № ${d.number}: товар возвращён на склад`);
     if (r.ok) onClose();
     else setError(r.error ?? null);
   };
@@ -479,7 +479,7 @@ export function BulkAssignModal({ ids, day, onClose }: { ids: ID[]; day: ISODate
   });
   const chosen = list.filter((d) => picks[d.id]);
 
-  const submit = () => {
+  const submit = async () => {
     setBusy(true);
     let ok = 0;
     const errors: string[] = [];
@@ -489,7 +489,7 @@ export function BulkAssignModal({ ids, day, onClose }: { ids: ID[]; day: ISODate
         errors.push(`№ ${d.number}: интервал ${interval} уже прошёл`);
         continue;
       }
-      const r = dispatch('delivery.assign' as never, { deliveryId: d.id, courierId: picks[d.id], date: target, interval } as never, me.id) as { ok: boolean; error?: string };
+      const r = await dispatch('delivery.assign' as never, { deliveryId: d.id, courierId: picks[d.id], date: target, interval } as never, me.id) as { ok: boolean; error?: string };
       if (r.ok) ok++;
       else errors.push(`№ ${d.number}: ${r.error}`);
     }
@@ -582,7 +582,7 @@ export function HandInModal({ courierId, onClose }: { courierId: ID; onClose: ()
   const short = Math.max(0, sum - got);
   const over = got > sum;
 
-  const submit = () => {
+  const submit = async () => {
     if (over) {
       setError(`Пересчитано больше, чем курьер получил по доставкам (${fmt.money(sum)}). Проверьте сумму`);
       return;
@@ -594,7 +594,7 @@ export function HandInModal({ courierId, onClose }: { courierId: ID; onClose: ()
     const payload: { courierId: ID; counted: number; comment?: string } = { courierId, counted: got };
     if (comment.trim()) payload.comment = comment.trim();
     const who = courier?.short ?? 'Курьер';
-    const r = run('courier.handIn', payload, short > 0 ? `${who} сдал ${fmt.money(got)}, недостача ${fmt.money(short)} записана на курьера` : `${who} сдал ${fmt.money(got)} в кассу магазина`, { info: 'none' });
+    const r = await run('courier.handIn', payload, short > 0 ? `${who} сдал ${fmt.money(got)}, недостача ${fmt.money(short)} записана на курьера` : `${who} сдал ${fmt.money(got)} в кассу магазина`, { info: 'none' });
     if (r.ok) onClose();
     else setError(r.error ?? null);
   };

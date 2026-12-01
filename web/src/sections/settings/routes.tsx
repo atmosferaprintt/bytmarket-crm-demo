@@ -1,3 +1,4 @@
+import { isServerMode } from '../../data/remote';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import './settings.css';
 import { CompanyPage } from './CompanyPage';
@@ -10,7 +11,7 @@ export default function Section() {
   return (
     <Routes>
       <Route index element={<CompanyPage />} />
-      <Route path="team" element={<TeamPage />} />
+      <Route path="team" element={isServerMode ? <Navigate to="/settings" replace /> : <TeamPage />} />
       <Route path="setup" element={<SetupPage />} />
       <Route path="integrations" element={<IntegrationsPage />} />
       <Route path="*" element={<Navigate to="/settings" replace />} />

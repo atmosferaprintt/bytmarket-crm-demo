@@ -298,6 +298,8 @@ export interface Order {
   history: OrderEvent[];
   /** отмеченные при сборке товары — прогресс не теряется, если сборщик отвлёкся */
   pickChecked?: ID[];
+  /** Physical scans, in base units. Reset/partial shipment retain the original audit entry. */
+  pickScans?: { barcode: string; productId: ID; qty: number; at: ISODateTime; actorId: ID; scanId?: string; consumed?: number; voided?: boolean }[];
 }
 // Оплата заказа не хранится в заказе: считается из Payment.allocations (selectors.orderPayment).
 
@@ -660,7 +662,7 @@ export interface AuditEntry {
 
 /* ---------- настройки ---------- */
 export interface Settings {
-  company: { name: string; legalName: string; inn: string; address: string; phone: string; bank: string; account: string };
+  company: { name: string; legalName: string; inn: string; address: string; phone: string; bank: string; account: string; bik?: string; correspondentAccount?: string; kpp?: string };
   discountLimits: Record<RoleKey, number>; // максимальная ручная скидка, %
   minMarginPct: number; // минимальная допустимая наценка над себестоимостью, %
   defaultDeferDays: number;

@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { LockKeyholeOpen, Printer, ReceiptText } from 'lucide-react';
 import type { Shift } from '../../data/types';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import { indexes, shiftSummary, type ShiftSummary } from '../../data/selectors';
 import { useSession } from '../../roles/session';
 import { PageHeader } from '../../shell/PageHeader';
@@ -63,13 +63,13 @@ export default function ShiftPage() {
   const diff = sum && counted !== '' ? Number(counted) - sum.expectedCash : null;
   const [diffReason, setDiffReason] = useState('');
 
-  const close = () => {
+  const close = async () => {
     if (!shift || counted === '') {
       setError('Пересчитайте наличные в кассе и введите сумму');
       return;
     }
     const n = shift.number;
-    const r = dispatch('shift.close', { shiftId: shift.id, countedCash: Number(counted), ...(diffReason.trim() ? { diffReason: diffReason.trim() } : {}) }, me.id);
+    const r = await dispatch('shift.close', { shiftId: shift.id, countedCash: Number(counted), ...(diffReason.trim() ? { diffReason: diffReason.trim() } : {}) }, me.id);
     if (!r.ok) {
       setError(fixNo(r.error));
       return;

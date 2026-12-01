@@ -22,7 +22,7 @@ import {
   Lock,
 } from 'lucide-react';
 import type { ID, PackKey } from '../../data/types';
-import { dispatch, getDB, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, getDB, useDB, useDBVersion } from '../../data/store';
 import { indexes, priceFor, shiftSummary, stockOf } from '../../data/selectors';
 import { useSession } from '../../roles/session';
 import { useScoped } from '../../roles/scope';
@@ -248,10 +248,10 @@ export default function SalePage() {
     }, 0);
 
   /** Попросить склад перенести товар в магазин — задача сотруднику склада. */
-  const askMove = (productId: ID, want: number) => {
+  const askMove = async (productId: ID, want: number) => {
     const p = indexes(db).products.get(productId);
     if (!p) return;
-    const r = requestMoveToShop(getDB(), me.id, p, moveQty(getDB(), p, want));
+    const r = await requestMoveToShop(getDB(), me.id, p, moveQty(getDB(), p, want));
     if (!r.ok) {
       toast(r.error, 'error');
       return;
@@ -510,7 +510,7 @@ export default function SalePage() {
     setPay({ key: newKey() });
   };
 
-  const checkout = (r: PayResult) => {
+  const checkout = async (r: PayResult) => {
     if (!pay || busyRef.current) return;
     busyRef.current = true;
     setPayBusy(true);
@@ -527,7 +527,7 @@ export default function SalePage() {
       card: r.card,
       idempotencyKey: pay.key,
     };
-    const res = dispatch('receipt.checkout', payload, me.id);
+    const res = await dispatch('receipt.checkout', payload, me.id);
     busyRef.current = false;
     setPayBusy(false);
     if (!res.ok) {

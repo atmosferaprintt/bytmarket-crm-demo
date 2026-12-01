@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BadgeCheck, ChevronRight, FileSearch, HandCoins, ListChecks } from 'lucide-react';
 import type { Task } from '../../data/types';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import { clientBalances, courierCash, indexes, shiftSummary } from '../../data/selectors';
 import { plusDays } from '../../data/dates';
 import { PageHeader } from '../../shell/PageHeader';
@@ -92,8 +92,8 @@ export default function Home() {
     trackAttention(role, today, nowAt().slice(11, 16), all, active, arrangeSignals(active).important);
     return attentionCount(all, resolved);
   }, [db, v, today, role]);
-  const completeTask = (t: Task) => {
-    const r = dispatch('task.complete', { taskId: t.id }, me.id);
+  const completeTask = async (t: Task) => {
+    const r = await dispatch('task.complete', { taskId: t.id }, me.id);
     if (!r.ok) toast(r.error, 'error');
     else toast('Задача выполнена');
   };

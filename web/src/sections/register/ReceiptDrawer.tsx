@@ -5,7 +5,7 @@ import type { EntityDrawerProps } from '../../shell/entities';
 import { EntityLink } from '../../shell/entities';
 import type { ID, ReturnReason } from '../../data/types';
 import { RETURN_REASONS } from '../../data/types';
-import { dispatch, getDB, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, getDB, useDB, useDBVersion } from '../../data/store';
 import { indexes, shiftSummary } from '../../data/selectors';
 import { useSession } from '../../roles/session';
 import { Button, Checkbox, Chip, Drawer, EmptyState, Field, Notice, QtyInput, Segmented, Select, StatList, StatRow, Textarea, cx, fmt, toast } from '../../ui';
@@ -290,7 +290,7 @@ function RefundForm({ receiptId, onCancel, onClose, meId }: { receiptId: ID; onC
           ? `В кассе ${fmt.money(cashInDrawer)} наличными — не хватает для возврата`
           : null;
 
-  const submit = () => {
+  const submit = async () => {
     if (busy) return;
     if (!count) {
       setError('Отметьте товары, которые возвращает покупатель');
@@ -303,7 +303,7 @@ function RefundForm({ receiptId, onCancel, onClose, meId }: { receiptId: ID; onC
       return;
     }
     setBusy(true);
-    const res = dispatch(
+    const res = await dispatch(
       'receipt.refund',
       {
         receiptId: r.id,

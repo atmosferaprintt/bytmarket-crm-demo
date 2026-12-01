@@ -23,7 +23,8 @@ function fresh(): { db: DB; op: (type: OpType, payload: unknown, actor: ID) => {
   const op = (type: OpType, payload: unknown, actor: ID) => {
     const m = minute++;
     const at = `${T}T${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-    return applyOp(db, type, payload, { actorId: actor, at });
+    // Existing scenarios also verify replay compatibility for historical journals.
+    return applyOp(db, type, payload, { actorId: actor, at, legacyReplay: true });
   };
   return { db, op };
 }

@@ -77,7 +77,7 @@ function Invoice({ order }: { order: Order }) {
           <tr>
             <td colSpan={2}>
               <div className="sales-doc-small">Получатель</div>
-              {company.legalName}
+              {company.legalName || company.name}
             </td>
           </tr>
         </tbody>
@@ -88,7 +88,7 @@ function Invoice({ order }: { order: Order }) {
       <div className="sales-doc-parties">
         <div>
           <span className="sales-doc-small">Поставщик</span>
-          <b>{company.legalName}</b>, ИНН {company.inn}, {company.address}, тел. {fmt.phone(company.phone)}
+          <b>{company.legalName || company.name}</b>, ИНН {company.inn}, {company.address}, тел. {fmt.phone(company.phone)}
         </div>
         <div>
           <span className="sales-doc-small">Покупатель</span>
@@ -172,7 +172,7 @@ function Waybill({ order }: { order: Order }) {
       <div className="sales-doc-parties">
         <div>
           <span className="sales-doc-small">Поставщик</span>
-          <b>{company.legalName}</b>, ИНН {company.inn}, {company.address}
+          <b>{company.legalName || company.name}</b>, ИНН {company.inn}, {company.address}
         </div>
         <div>
           <span className="sales-doc-small">Покупатель</span>

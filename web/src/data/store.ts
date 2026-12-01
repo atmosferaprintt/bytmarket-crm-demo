@@ -6,6 +6,7 @@ import type { DB, ID, ISODateTime } from './types';
 import { OpError, applyOp, ops } from './ops';
 import { DEFAULT_SEED, generate } from './generate';
 import { cloneRoot } from './idx';
+import { dispatchRemote, getRemoteDB, isServerMode, subscribeRemoteDB, type OperationResult } from './remote';
 
 export type OpType = keyof typeof ops;
 
@@ -16,6 +17,7 @@ const MIN_MINUTES = 14 * 60 + 5; // сгенерированные событи�
 const MAX_MINUTES = 20 * 60 + 55;
 
 interface JournalEntry {
+  workflowVersion?: 2;
   type: OpType;
   payload: unknown;
   actorId: ID;
@@ -71,7 +73,7 @@ function load(): DB {
   const kept: JournalEntry[] = [];
   for (const e of saved) {
     try {
-      applyOp(base, e.type, e.payload, { actorId: e.actorId, at: e.at });
+      applyOp(base, e.type, e.payload, { actorId: e.actorId, at: e.at, legacyReplay: e.workflowVersion !== 2 });
       kept.push(e);
     } catch (err) {
       console.warn(`Операция «${e.type}» из журнала не применилась и пропущена:`, err instanceof Error ? err.message : err);
@@ -98,6 +100,7 @@ const getVersion = (): number => version;
 
 /** Текущая база (генерируется один раз при первом обращении). */
 export function getDB(): DB {
+  if (isServerMode) return getRemoteDB();
   if (!db) db = load();
   return db;
 }
@@ -121,6 +124,14 @@ const SESSION_START = Date.now();
 /** «Сейчас» демо: сегодняшняя дата демо, 14:05 плюс время с открытия демо, не позже 20:55.
     Время не идёт назад относительно последней операции пользователя. */
 export function nowDemo(): ISODateTime {
+  if (isServerMode) {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Astrakhan', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(new Date());
+    const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(p => p.type === type)!.value;
+    return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`;
+  }
   const today = getDB().meta.today;
   const elapsed = Math.floor((Date.now() - SESSION_START) / 60000);
   const m = Math.min(MAX_MINUTES, MIN_MINUTES + Math.max(0, elapsed));
@@ -132,6 +143,7 @@ export function nowDemo(): ISODateTime {
 
 /** Выполнить операцию от имени сотрудника. Ошибка правила — { ok: false, error } с понятным текстом. */
 export function dispatch(type: OpType, payload: unknown, actorId: ID): { ok: true; id?: ID; info?: string } | { ok: false; error: string } {
+  if (isServerMode) return { ok: false, error: 'Серверная операция требует асинхронного сохранения' };
   const cur = getDB();
   let clean: unknown;
   try {
@@ -142,7 +154,7 @@ export function dispatch(type: OpType, payload: unknown, actorId: ID): { ok: tru
   const at = nowDemo();
   try {
     const r = applyOp(cur, type, clean, { actorId, at });
-    journal.push({ type, payload: clean, actorId, at });
+    journal.push({ type, payload: clean, actorId, at, workflowVersion: 2 });
     writeJournal();
     db = cloneRoot(cur);
     emit();
@@ -156,8 +168,16 @@ export function dispatch(type: OpType, payload: unknown, actorId: ID): { ok: tru
 
 /** Стереть журнал операций и пересоздать базу из зерна. */
 export function resetDemo(): void {
+  if (isServerMode) throw new Error('Сброс демо недоступен в серверном режиме');
   journal = [];
   writeJournal();
   db = generate(DEFAULT_SEED);
   emit();
 }
+
+/** Server writes are acknowledged only after the authoritative database is returned. */
+export async function dispatchAsync(type: OpType, payload: unknown, actorId: ID): Promise<OperationResult> {
+  return isServerMode ? dispatchRemote(type, payload) : dispatch(type, payload, actorId);
+}
+
+if (isServerMode) subscribeRemoteDB(emit);

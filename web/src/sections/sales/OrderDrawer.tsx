@@ -1,3 +1,4 @@
+import { PickingScanModal } from '../stock/PickingScanModal';
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   Ban,
@@ -18,7 +19,7 @@ import {
 } from 'lucide-react';
 import type { ID, Order, OrderSource } from '../../data/types';
 import { PAY_METHOD_NAMES } from '../../data/types';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import { clientBalance, indexes, orderPayment, orderReturns, stockIndex } from './data';
 import { useSession } from '../../roles/session';
 import { useSalesOrders } from './salesScope';
@@ -52,7 +53,8 @@ import { AssignDeliveryModal } from '../delivery/AssignDeliveryModal';
 import { OrderEditor } from './NewOrderDrawer';
 import { ReturnModal } from './ReturnModal';
 import { SendInvoiceModal } from './SendInvoiceModal';
-import { PrintDoc, type PrintKind } from './PrintDocs';
+import { OrderDocumentModal } from './OrderDocumentModal';
+import type { DocumentKind as PrintKind } from './orderDocument';
 import { TopMenu } from './TopMenu';
 import { ConditionsStrip, Dash, NOT_SENT, OrderChips, PriceCell, PromoStateChip, deliveryFailed, shipStatus, shownOverdue } from './parts';
 import {
@@ -108,7 +110,7 @@ export default function EntityDrawer({ id, onClose }: EntityDrawerProps) {
   return <OrderCard o={o} onClose={onClose} />;
 }
 
-type Dialog = 'pay' | 'delivery' | 'return' | 'task' | 'repeat' | 'edit' | 'send' | 'cancel' | 'backToManager' | null;
+type Dialog = 'scan' | 'pay' | 'delivery' | 'return' | 'task' | 'repeat' | 'edit' | 'send' | 'cancel' | 'backToManager' | null;
 
 function OrderCard({ o, onClose }: { o: Order; onClose: () => void }) {
   const db = useDB();
@@ -170,9 +172,9 @@ function OrderCard({ o, onClose }: { o: Order; onClose: () => void }) {
   const offline = useOffline();
   const notSent = repOnly && offline.queued.includes(o.id);
 
-  const run = (act: () => ReturnType<typeof dispatch>, ok: string) => {
+  const run = async (act: () => ReturnType<typeof dispatch>, ok: string) => {
     setError(null);
-    const r = act();
+    const r = await act();
     if (!r.ok) {
       setError(fixNo(r.error));
       return false;
@@ -188,7 +190,7 @@ function OrderCard({ o, onClose }: { o: Order; onClose: () => void }) {
   const goodsOnWay = o.fulfillment === 'delivery' && !!d.delivery && (d.delivery.state === 'on_way' || d.delivery.state === 'failed');
   const canReturn = (can('createOrder') || can('inspectQuarantine')) && d.shippedQty - d.returnedQty > 0 && o.state !== 'cancelled' && !goodsOnWay;
   const canShip = can('shipOrder');
-  const canPay = can('acceptPayment') && live && pay.due - pay.pending > 0;
+  const canPay = can('acceptPayment') && (live || o.state === 'request') && pay.due - pay.pending > 0;
   const canDeliver = (can('assignDelivery') || can('confirmOrder')) && live && o.fulfillment === 'delivery' && o.ship !== 'shipped' && o.ship !== 'delivered' && (!d.delivery || d.delivery.state === 'returned');
   const deliveryBusy = d.delivery && (d.delivery.state === 'on_way' || d.delivery.state === 'failed');
   const canCancel =
@@ -202,16 +204,16 @@ function OrderCard({ o, onClose }: { o: Order; onClose: () => void }) {
   const canWhatsApp = db.settings.whatsapp.connected && !!(client?.contacts[0]?.phone ?? client?.phone);
   const pickPending = o.state === 'confirmed' && o.pick !== 'picked' && o.ship === 'none';
 
-  const confirm = () => run(() => dispatch('order.confirm', { orderId: o.id, override: role === 'owner' && override }, me.id), `Заказ № ${o.number} подтверждён, товар зарезервирован`);
-  const pick = () => run(() => dispatch('order.pick', { orderId: o.id }, me.id), o.pick === 'none' ? 'Сборка начата' : 'Заказ собран');
-  const ship = () => run(() => dispatch('order.ship', { orderId: o.id }, me.id), `Заказ № ${o.number} выдан самовывозом`);
-  const sendRequest = () => run(() => dispatch('order.update', { orderId: o.id, state: 'request' }, me.id), `Заявка № ${o.number} отправлена менеджеру`);
-  const askOwner = () => {
+  const confirm = async () => await run(async () => await dispatch('order.confirm', { orderId: o.id, override: role === 'owner' && override }, me.id), `Заказ № ${o.number} подтверждён, товар зарезервирован`);
+  const pick = () => setDialog('scan');
+  const ship = async () => await run(async () => await dispatch('order.ship', { orderId: o.id }, me.id), `Заказ № ${o.number} выдан самовывозом`);
+  const sendRequest = async () => await run(async () => await dispatch('order.update', { orderId: o.id, state: 'request' }, me.id), `Заявка № ${o.number} отправлена менеджеру`);
+  const askOwner = async () => {
     const ownerEmp = db.employees.find((e) => e.active && e.roles.includes('owner'));
     if (!ownerEmp) return;
-    const ok = run(
-      () =>
-        dispatch(
+    const ok = await run(
+      async () =>
+        await dispatch(
           'task.create',
           { title: `Согласовать заказ № ${o.number}: ${problems.map((p) => p.text).join('; ')}`, assigneeId: ownerEmp.id, due: today, priority: 'high', link: { type: 'order', id: o.id }, kind: 'approve_order' },
           me.id,
@@ -219,15 +221,18 @@ function OrderCard({ o, onClose }: { o: Order; onClose: () => void }) {
       `Владелец получит задачу согласовать заказ № ${o.number}`,
     );
     // прошлое «вернул без согласия» больше не актуально — заказ снова у владельца
-    if (ok && returned) dispatch('task.complete', { taskId: returned.id }, me.id);
+    if (ok && returned) {
+      const completed = await dispatch('task.complete', { taskId: returned.id }, me.id);
+      if (!completed.ok) setError(completed.error);
+    }
   };
-  const cancel = (reason: string) => {
-    const ok = run(() => dispatch('order.cancel', { orderId: o.id, reason }, me.id), o.ship === 'partial' ? `Остаток заказа № ${o.number} отменён` : `Заказ № ${o.number} отменён`);
+  const cancel = async (reason: string) => {
+    const ok = await run(async () => await dispatch('order.cancel', { orderId: o.id, reason }, me.id), o.ship === 'partial' ? `Остаток заказа № ${o.number} отменён` : `Заказ № ${o.number} отменён`);
     if (ok) setDialog(null);
   };
-  const backToManager = (reason: string) => {
+  const backToManager = async (reason: string) => {
     const managerId = returnToManager(db, o, approval);
-    const r1 = dispatch(
+    const r1 = await dispatch(
       'task.create',
       { title: `${RETURNED_PREFIX} № ${o.number}: ${reason}`, assigneeId: managerId, due: today, priority: 'high', link: { type: 'order', id: o.id }, kind: 'order_returned' },
       me.id,
@@ -236,7 +241,10 @@ function OrderCard({ o, onClose }: { o: Order; onClose: () => void }) {
       setError(fixNo(r1.error));
       return;
     }
-    if (approval) dispatch('task.complete', { taskId: approval.id }, me.id);
+    if (approval) {
+      const completed = await dispatch('task.complete', { taskId: approval.id }, me.id);
+      if (!completed.ok) return setError(completed.error);
+    }
     setDialog(null);
     toast(`Заказ № ${o.number} вернули: ${idx.employees.get(managerId)?.short ?? 'менеджер'} получит задачу с причиной`);
   };
@@ -244,7 +252,8 @@ function OrderCard({ o, onClose }: { o: Order; onClose: () => void }) {
   /* ---------- главное действие: следующий шаг ---------- */
   type Next = 'confirm' | 'ask' | 'send' | 'delivery' | 'pick' | 'ship' | 'pay' | null;
   let next: Next = null;
-  if (isRequest && canConfirm) next = problems.length > 0 && role !== 'owner' ? (approval ? null : 'ask') : 'confirm';
+  if (o.state === 'request' && pay.paid < o.total && canPay) next = 'pay';
+  else if (isRequest && canConfirm) next = problems.length > 0 && role !== 'owner' ? (approval ? null : 'ask') : 'confirm';
   else if (o.state === 'draft' && repOnly && o.authorId === me.id) next = 'send';
   else if (canDeliver) next = 'delivery';
   else if (o.state === 'confirmed' && o.fulfillment === 'pickup' && canShip) next = o.pick === 'picked' || o.ship === 'partial' ? 'ship' : 'pick';
@@ -257,7 +266,7 @@ function OrderCard({ o, onClose }: { o: Order; onClose: () => void }) {
       <Button
         variant="primary"
         icon={<PackageCheck />}
-        disabled={blocked || shortLines.length > 0}
+        disabled={blocked || shortLines.length > 0 || pay.paid < o.total}
         data-hint="sales.card-confirm"
         title={shortLines.length ? 'Не хватает товара на складе' : blocked ? 'Отметьте подтверждение сверх условий' : undefined}
         onClick={confirm}
@@ -286,7 +295,7 @@ function OrderCard({ o, onClose }: { o: Order; onClose: () => void }) {
   else if (next === 'pick')
     primary = (
       <Button variant="primary" icon={<ClipboardCheck />} onClick={pick} data-hint="sales.card-next">
-        {o.pick === 'none' ? 'Начать сборку' : 'Отметить: собран'}
+        Сверить по накладной
       </Button>
     );
   else if (next === 'ship')
@@ -332,7 +341,7 @@ function OrderCard({ o, onClose }: { o: Order; onClose: () => void }) {
     { label: 'Отправить счёт в WhatsApp', icon: <MessageCircle />, onClick: () => setDialog('send'), hidden: !canCreate || !canWhatsApp || !live || pay.due <= 0 },
     { label: 'Счёт на оплату', icon: <Printer />, onClick: () => setPrinting('invoice'), hidden: o.state === 'cancelled' || o.state === 'draft' },
     { label: 'Накладная', icon: <FileText />, onClick: () => setPrinting('waybill'), hidden: !live },
-    { label: o.pick === 'none' ? 'Начать сборку' : 'Отметить: собран', icon: <ClipboardCheck />, onClick: pick, hidden: !canShip || !pickPending || next === 'pick' },
+    { label: 'Сверить по накладной', icon: <ClipboardCheck />, onClick: pick, hidden: !canShip || !live || o.ship === 'shipped' || o.ship === 'delivered' || next === 'pick' },
     { label: 'Изменить заявку', icon: <Pencil />, onClick: () => setDialog('edit'), hidden: !canEdit || secondaryKind === 'edit' },
     { label: 'sep', separator: true },
     { label: 'Поставить задачу', icon: <ListTodo />, onClick: () => setDialog('task') },
@@ -410,6 +419,10 @@ function OrderCard({ o, onClose }: { o: Order; onClose: () => void }) {
       }
     >
       <div className="sales-order-body">
+      {o.state !== 'draft' && o.state !== 'cancelled' ? <div className="order-doc-actions">
+        <Button icon={<FileText />} onClick={() => setPrinting('invoice')}>Счёт на оплату</Button>
+        <Button icon={<Printer />} onClick={() => setPrinting('waybill')}>Накладная</Button>
+      </div> : null}
       {o.state === 'cancelled' ? (
         <Notice title="Заказ отменён">{lastEvent ? `${capitalize(fixNo(lastEvent.text))}, ${fmt.dateTime(lastEvent.at)}` : null}</Notice>
       ) : null}
@@ -688,6 +701,7 @@ function OrderCard({ o, onClose }: { o: Order; onClose: () => void }) {
         </div>
       </Card>
 
+      {dialog === 'scan' ? <PickingScanModal orderId={o.id} onClose={() => setDialog(null)} /> : null}
       {dialog === 'pay' ? <AcceptPaymentModal clientId={o.clientId} orderId={o.id} onClose={() => setDialog(null)} onDone={() => setDialog(null)} /> : null}
       {dialog === 'delivery' ? <AssignDeliveryModal orderId={o.id} onClose={() => setDialog(null)} onDone={() => setDialog(null)} /> : null}
       {dialog === 'return' ? <ReturnModal orderId={o.id} onClose={() => setDialog(null)} onDone={() => setDialog(null)} /> : null}
@@ -730,7 +744,7 @@ function OrderCard({ o, onClose }: { o: Order; onClose: () => void }) {
         />
       ) : null}
       </div>
-      {printing ? <PrintDoc kind={printing} order={o} onDone={() => setPrinting(null)} /> : null}
+      {printing ? <OrderDocumentModal kind={printing} order={o} onDone={() => setPrinting(null)} /> : null}
     </Drawer>
   );
 }

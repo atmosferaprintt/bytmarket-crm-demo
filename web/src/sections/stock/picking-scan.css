@@ -1,0 +1,9 @@
+.stock-scan-input { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-4); }
+.stock-scan-input > :first-child { flex: 1; min-width: 0; }
+.stock-scan-list { border-top: 1px solid var(--line); }
+.stock-scan-row { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: var(--sp-4); align-items: center; padding: var(--sp-4) 0; border-bottom: 1px solid var(--line); }
+.stock-scan-count { display: flex; flex-direction: column; text-align: right; white-space: nowrap; }
+.stock-scan-count span { font-size: var(--fs-12); color: var(--ink-2); }
+@media(max-width:600px) { .stock-scan-row { grid-template-columns: minmax(0,1fr) auto; gap: var(--sp-2); } .stock-scan-row > button { grid-column: 1 / -1; justify-self: start; } .stock-scan-input { flex-wrap: wrap; } }
+
+@media (pointer: coarse) { .modal:has(.stock-scan-input) .btn { min-height: 44px; } }

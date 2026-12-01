@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Tag } from 'lucide-react';
 import { priceFor } from '../../data/selectors';
 import type { Product } from '../../data/types';
-import { dispatch, useDB } from '../../data/store';
+import { dispatchAsync as dispatch, useDB } from '../../data/store';
 import { useSession } from '../../roles/session';
 import { Button, Field, Modal, MoneyInput, Notice, fmt, toast } from '../../ui';
 import { FromTo } from './bits';
@@ -39,12 +39,12 @@ export default function PriceModal({ product, onClose, onSaved }: { product: Pro
   const retailPromoAfter = promoAfter(pr, r);
   const wholesalePromoAfter = promoAfter(pw, w);
 
-  const save = () => {
+  const save = async () => {
     setError(null);
     if (!r || !w) return setError('Укажите обе цены');
     if (wholesaleHigh) return setError('Оптовая цена выше розничной. Опт должен быть не дороже розницы');
     if (!changed) return setError('Цены не изменились');
-    const res = dispatch('price.set', { productId: product.id, retailPrice: r, wholesalePrice: w }, me.id);
+    const res = await dispatch('price.set', { productId: product.id, retailPrice: r, wholesalePrice: w }, me.id);
     if (!res.ok) return setError(res.error);
     toast('Цена изменена. Проведённые чеки и заказы не меняются');
     onSaved?.();

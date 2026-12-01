@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { ArrowLeftRight, ScanBarcode, Truck, X } from 'lucide-react';
 import type { ID, LocationKey, PackKey, Product, WriteoffReason } from '../../data/types';
 import { WRITEOFF_REASONS } from '../../data/types';
-import { useDB, useDBVersion } from '../../data/store';
+import { getDB, useDB, useDBVersion } from '../../data/store';
 import { indexes, stockIndex } from '../../data/selectors';
 import { get } from '../../data/idx';
 import { useSession } from '../../roles/session';
@@ -110,7 +110,7 @@ export function StockDocModal({ kind, preset, onClose, onReceive }: { kind: DocK
   const patch = (key: string, v: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...v } : l)));
   const remove = (key: string) => setLines((ls) => ls.filter((l) => l.key !== key));
 
-  const submit = () => {
+  const submit = async () => {
     setTried(true);
     setError(null);
     if (!lines.length) return setError('Добавьте хотя бы одну строку: отсканируйте товар или найдите его по названию');
@@ -124,12 +124,12 @@ export function StockDocModal({ kind, preset, onClose, onReceive }: { kind: DocK
     }));
     const r =
       kind === 'income'
-        ? act('stock.income', { location: to, lines: payloadLines, comment: comment.trim() }, me.id)
+        ? await act('stock.income', { location: to, lines: payloadLines, comment: comment.trim() }, me.id)
         : kind === 'transfer'
-          ? act('stock.transfer', { from, to, lines: payloadLines, comment: comment.trim() || undefined }, me.id)
-          : act('stock.writeoff', { location: from, lines: payloadLines, comment: comment.trim() || undefined }, me.id);
+          ? await act('stock.transfer', { from, to, lines: payloadLines, comment: comment.trim() || undefined }, me.id)
+          : await act('stock.writeoff', { location: from, lines: payloadLines, comment: comment.trim() || undefined }, me.id);
     if (!r.ok) return setError(r.error);
-    const doc = r.id ? get(db, 'stockDocs', r.id) : undefined;
+    const doc = r.id ? get(getDB(), 'stockDocs', r.id) : undefined;
     toast(`${DONE[kind]}${doc ? ` № ${doc.number}` : ''} ${DONE_VERB[kind]}: ${fmt.count(rows.length, 'позиция', 'позиции', 'позиций')}, ${fmt.qty(totalQty)}`);
     onClose();
   };

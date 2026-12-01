@@ -2,6 +2,7 @@
 import type { LucideIcon } from 'lucide-react';
 import { BarChart3, ClipboardList, LayoutDashboard, MessageCircle, Package, Receipt, ScanBarcode, Settings, Truck, Users, Wallet, Warehouse } from 'lucide-react';
 import type { RoleKey } from '../data/types';
+import { isServerMode } from '../data/remote';
 import type { SectionKey } from '../roles/roles';
 
 export interface TabDef {
@@ -138,7 +139,7 @@ export const SECTIONS: SectionDef[] = [
   },
   {
     key: 'reports',
-    label: 'Отчёты',
+    label: 'Аналитика',
     icon: BarChart3,
     group: 'Контроль',
     path: '/reports',
@@ -171,7 +172,7 @@ export function sectionByKey(key: SectionKey): SectionDef {
 
 export function tabsFor(section: SectionKey, role: RoleKey): TabDef[] {
   return sectionByKey(section)
-    .tabs.filter((t) => !t.roles || t.roles.includes(role))
+    .tabs.filter((t) => (!t.roles || t.roles.includes(role)) && !(isServerMode && (t.key === 'reps' || (section === 'settings' && t.key === 'team') || (section === 'reports' && (t.key === 'staff' || t.key === 'delivery')))))
     .map((t) => (role === 'courier' && t.key === 'cash' ? { ...t, label: 'Мои деньги' } : t));
 }
 

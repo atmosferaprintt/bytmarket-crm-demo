@@ -2,7 +2,7 @@
 import { useCallback } from 'react';
 import type { AccountKey, DB, ID, ISODate, Order, Payment, PaymentKind, PayMethod } from '../../data/types';
 import { ACCOUNT_NAMES } from '../../data/types';
-import { dispatch } from '../../data/store';
+import { dispatchAsync as dispatch } from '../../data/store';
 import type { OpPayload, OpType } from '../../data/ops';
 import { orderPayment, supplierBalances, type OrderPayment } from '../../data/selectors';
 import { firstOfMonth, lastOfMonth, plusDays, plusMonths, dow } from '../../data/dates';
@@ -80,10 +80,10 @@ type AnyDispatch = (type: string, payload: unknown, actorId: ID) => { ok: boolea
 export function useRun() {
   const { me } = useSession();
   return useCallback(
-    <T extends OpType>(type: T, payload: OpPayload<T>, okText?: string): RunResult => {
+    async <T extends OpType>(type: T, payload: OpPayload<T>, okText?: string): Promise<RunResult> => {
       let r: ReturnType<AnyDispatch>;
       try {
-        r = (dispatch as unknown as AnyDispatch)(type, payload, me.id);
+        r = await (dispatch as unknown as AnyDispatch)(type, payload, me.id);
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : 'Не получилось — попробуйте ещё раз' };
       }
@@ -117,7 +117,7 @@ export function openOrdersOf(db: DB, clientId: ID): OpenOrder[] {
   const out: OpenOrder[] = [];
   for (const o of db.orders) {
     if (o.clientId !== clientId) continue;
-    if (o.state === 'cancelled' || o.state === 'draft' || o.state === 'request') continue;
+    if (o.state === 'cancelled' || o.state === 'draft') continue;
     const op = orderPayment(db, o);
     const free = Math.max(0, op.due - op.pending);
     if (free <= 0) continue;
@@ -306,6 +306,6 @@ export function useMoneyPerms() {
 
 export function useConfirmPayment() {
   const run = useRun();
-  return (paymentId: ID) => run('payment.confirm', { paymentId }, 'Перевод подтверждён по выписке');
+  return async (paymentId: ID) => await run('payment.confirm', { paymentId }, 'Перевод подтверждён по выписке');
 }
 

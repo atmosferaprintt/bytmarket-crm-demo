@@ -32,6 +32,8 @@ export class OpError extends Error {
 export interface OpCtx {
   actorId: ID;
   at: ISODateTime;
+  /** Internal historical seed / pre-v2 journal replay only; never accepted from operation payload. */
+  legacyReplay?: boolean;
 }
 
 export interface OpResult {

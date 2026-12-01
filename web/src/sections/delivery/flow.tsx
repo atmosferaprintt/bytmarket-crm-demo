@@ -96,10 +96,10 @@ export function useDeliveryFlow() {
   const run = useRun();
   const close = () => setFlow(null);
 
-  const act = (a: Act | ActKey, d: Delivery) => {
+  const act = async (a: Act | ActKey, d: Delivery) => {
     const key = typeof a === 'string' ? a : a.key;
     if (key === 'start') {
-      run('delivery.start', { deliveryId: d.id }, role === 'courier' ? 'Отмечено: еду к клиенту' : `Доставка № ${d.number}: курьер выехал`);
+      await run('delivery.start', { deliveryId: d.id }, role === 'courier' ? 'Отмечено: еду к клиенту' : `Доставка № ${d.number}: курьер выехал`);
       return;
     }
     if (key === 'call') {
@@ -117,7 +117,7 @@ export function useDeliveryFlow() {
   };
 
   const menu = (acts: Act[], d: Delivery): MenuItem[] =>
-    acts.map((a) => ({ label: a.label, icon: a.icon, danger: a.key === 'return', onClick: () => act(a, d) }));
+    acts.map((a) => ({ label: a.label, icon: a.icon, danger: a.key === 'return', onClick: async () => await act(a, d) }));
 
   let node: ReactNode = null;
   if (flow) {

@@ -515,7 +515,7 @@ function orderCreate(db: DB, payload: OrderCreatePayload, ctx: OpCtx): OpResult 
   const client = clientOf(db, p.clientId);
   if (!client.active) fail('Клиент неактивен');
   const repOnly = isRepOnly(me);
-  const state = oneOf(p.state ?? (repOnly ? 'request' : 'confirmed'), ['draft', 'request', 'confirmed'] as const, 'Состояние');
+  const state = oneOf(p.state ?? (ctx.legacyReplay && !repOnly ? 'confirmed' : 'request'), ['draft', 'request', 'confirmed'] as const, 'Состояние');
   if (repOnly && state === 'confirmed') fail('Представитель оформляет заявку — подтверждает менеджер');
   if (repOnly && client.ownerId !== me.id) fail('Это клиент другого сотрудника');
   const pointId = pointCheck(client, p.pointId);
@@ -549,6 +549,7 @@ function orderCreate(db: DB, payload: OrderCreatePayload, ctx: OpCtx): OpResult 
     history: [],
   };
   if (state === 'confirmed') {
+    if (!ctx.legacyReplay) fail('Сначала создайте заявку и подтвердите фактическую оплату, затем зарезервируйте товар');
     const note = confirmChecks(db, o, client, ctx, p.override === true);
     checkAvailableForOrder(db, o);
     db.orders.push(o);
@@ -613,10 +614,18 @@ function orderConfirm(db: DB, payload: { orderId: ID; override?: boolean }, ctx:
   const p = obj(payload);
   requireRole(db, ctx, ['manager'], 'Подтвердить заказ');
   const o = orderOf(db, p.orderId);
-  if (o.state === 'confirmed') fail('Заказ уже подтверждён');
+  return reserveOrder(db, o, ctx, p.override === true);
+}
+
+function reserveOrder(db: DB, o: Order, ctx: OpCtx, override = false): OpResult {
+  if (o.state === 'confirmed') {
+    if (ctx.legacyReplay) fail('Заказ уже подтверждён');
+    return { id: o.id, info: 'Товар уже зарезервирован' };
+  }
   if (o.state !== 'draft' && o.state !== 'request') fail(o.state === 'cancelled' ? 'Заказ отменён' : 'Заказ уже закрыт');
   const client = clientOf(db, o.clientId);
-  const note = confirmChecks(db, o, client, ctx, p.override === true);
+  if (!ctx.legacyReplay && orderPayment(db, o).paid < o.total) fail('Для резерва нужна полная подтверждённая оплата заказа. Ожидающий перевод не считается оплатой');
+  const note = confirmChecks(db, o, client, ctx, override);
   checkAvailableForOrder(db, o);
   commitStock(db, reserveDeltas(o, 1), ctx);
   o.state = 'confirmed';
@@ -626,6 +635,31 @@ function orderConfirm(db: DB, payload: { orderId: ID; override?: boolean }, ctx:
     audit(db, ctx, 'order', o.id, `Заказ №${o.number}: ${note.charAt(0).toLowerCase()}${note.slice(1)}`);
   }
   return { id: o.id, info: note ?? undefined };
+}
+
+/** A recorded payment is never undone merely because its goods are unavailable. */
+function reserveAfterPayment(db: DB, pay: Payment, ctx: OpCtx): string[] {
+  if (ctx.legacyReplay || pay.status !== 'posted') return [];
+  // Payment selectors cache by version; this payment was just inserted/confirmed.
+  db.meta.version++;
+  const notes: string[] = [];
+  const ids = new Set(pay.allocations.map(a => a.orderId).filter((id): id is ID => !!id));
+  for (const id of ids) {
+    const o = get(db, 'orders', id);
+    if (!o || o.state !== 'request' || orderPayment(db, o).paid < o.total) continue;
+    try {
+      reserveOrder(db, o, ctx);
+      db.meta.version++;
+      tasksAfterOp(db, 'order.confirm', { orderId: o.id }, { id: o.id }, ctx);
+      notes.push(`Заказ №${o.number}: товар зарезервирован`);
+    } catch (error) {
+      if (!(error instanceof OpError)) throw error;
+      const note = `Заказ №${o.number}: оплата сохранена, резерв не создан. ${error.message}`;
+      event(o, ctx, note);
+      notes.push(note);
+    }
+  }
+  return notes;
 }
 
 function orderCancel(db: DB, payload: { orderId: ID; reason?: string }, ctx: OpCtx): OpResult {
@@ -657,6 +691,72 @@ function orderCancel(db: DB, payload: { orderId: ID; reason?: string }, ctx: OpC
   return { id: o.id, info };
 }
 
+export function pickingCounts(o: Order): Map<ID, { required: number; scanned: number }> {
+  const counts = new Map<ID, { required: number; scanned: number }>();
+  for (const l of o.lines) {
+    const row = counts.get(l.productId) ?? { required: 0, scanned: 0 };
+    row.required += l.qty - l.shipped;
+    counts.set(l.productId, row);
+  }
+  for (const s of o.pickScans ?? []) {
+    if (s.voided) continue;
+    const row = counts.get(s.productId) ?? { required: 0, scanned: 0 };
+    row.scanned += s.qty - (s.consumed ?? 0);
+    counts.set(s.productId, row);
+  }
+  return counts;
+}
+
+function requireExactPicking(o: Order): void {
+  const rows = [...pickingCounts(o).values()];
+  if (!rows.some((r) => r.required > 0) || rows.some((r) => r.required !== r.scanned)) {
+    fail('Сверьте сборку сканером: количество каждого товара должно точно совпадать с накладной');
+  }
+}
+
+function orderPickScan(db: DB, payload: { orderId: ID; barcode: string; scanId?: string }, ctx: OpCtx): OpResult {
+  const p = obj(payload);
+  requireRole(db, ctx, ['warehouse', 'manager'], 'Сканировать сборку');
+  const o = orderOf(db, p.orderId);
+  const barcode = text(p.barcode, 'Штрихкод').trim();
+  const scanId = p.scanId === undefined ? undefined : text(p.scanId, 'Идентификатор сканирования');
+  if (scanId) {
+    const prior = o.pickScans?.find((s) => s.scanId === scanId);
+    if (prior) {
+      if (prior.barcode !== barcode) fail('Идентификатор сканирования уже использован для другого штрихкода');
+      return { id: o.id, info: 'Сканирование уже учтено' };
+    }
+  }
+  if (o.state !== 'confirmed') fail('Сканировать можно только подтверждённый заказ');
+  if (o.pick === 'picked' && o.pickScans?.length) fail('Сборка уже подтверждена. Сбросьте проверку перед исправлением');
+  const matches = db.products.flatMap((pr) => pr.packs.filter((pk) => pk.barcode === barcode).map((pk) => ({ pr, pk })));
+  if (matches.length === 0) fail('Штрихкод не найден в каталоге');
+  if (matches.length !== 1) fail('Штрихкод неоднозначен: исправьте дубли в каталоге');
+  const { pr, pk } = matches[0];
+  if (!Number.isSafeInteger(pk.qty) || pk.qty <= 0) fail('Неверное количество штук в упаковке');
+  const row = pickingCounts(o).get(pr.id);
+  if (!row || row.required <= 0) fail('Этот товар отсутствует в неотгруженной части накладной');
+  if (row.scanned + pk.qty > row.required) fail(`Лишний товар: осталось проверить ${row.required - row.scanned} шт., в упаковке ${pk.qty} шт.`);
+  (o.pickScans ??= []).push({ barcode, productId: pr.id, qty: pk.qty, at: ctx.at, actorId: ctx.actorId, ...(scanId ? { scanId } : {}) });
+  o.pick = 'picking';
+  return { id: o.id, info: `${shortName(pr)}: проверено ${row.scanned + pk.qty} из ${row.required} шт.` };
+}
+
+function orderPickReset(db: DB, payload: { orderId: ID; productId?: ID }, ctx: OpCtx): OpResult {
+  const p = obj(payload);
+  requireRole(db, ctx, ['warehouse', 'manager'], 'Исправить сборку');
+  const o = orderOf(db, p.orderId);
+  if (o.state !== 'confirmed') fail('Исправить сборку можно только подтверждённого заказа');
+  if (p.productId !== undefined && !o.lines.some((l) => l.productId === p.productId)) fail('Товара нет в заказе');
+  for (const scan of o.pickScans ?? []) {
+    if (p.productId === undefined || scan.productId === p.productId) scan.voided = true;
+  }
+  o.pick = 'picking';
+  o.pickChecked = [];
+  event(o, ctx, p.productId ? 'Проверка товара сброшена, нужно повторное сканирование' : 'Проверка сборки сброшена, нужно повторное сканирование');
+  return { id: o.id };
+}
+
 function orderPick(db: DB, payload: { orderId: ID; stage?: 'picking' | 'picked' }, ctx: OpCtx): OpResult {
   const p = obj(payload);
   requireRole(db, ctx, ['warehouse', 'manager'], 'Сборка заказа');
@@ -669,6 +769,7 @@ function orderPick(db: DB, payload: { orderId: ID; stage?: 'picking' | 'picked' 
     event(o, ctx, 'Сборка начата');
   } else {
     if (o.pick === 'picked') fail('Заказ уже собран');
+    if (!ctx.legacyReplay) requireExactPicking(o);
     o.pick = 'picked';
     event(o, ctx, 'Собран');
   }
@@ -696,6 +797,7 @@ function orderPickProgress(db: DB, payload: { orderId: ID; checked: ID[] }, ctx:
 function shipOrder(db: DB, o: Order, linesRaw: unknown, ctx: OpCtx): string {
   if (o.state !== 'confirmed') fail('Отгрузить можно только подтверждённый заказ');
   if (o.pick !== 'picked') fail('Заказ ещё не собран');
+  if (!ctx.legacyReplay && orderPayment(db, o).paid < o.total) fail('Отгрузка требует полной подтверждённой оплаты заказа');
   const plan = new Map<number, number>();
   if (linesRaw === undefined || linesRaw === null) {
     o.lines.forEach((l, i) => {
@@ -718,6 +820,7 @@ function shipOrder(db: DB, o: Order, linesRaw: unknown, ctx: OpCtx): string {
       }
     }
   }
+  if (!ctx.legacyReplay) requireExactPicking(o);
   const totalQty = [...plan.values()].reduce((s, q) => s + q, 0);
   if (totalQty === 0) fail('Нечего отгружать');
   const deltas: StockDelta[] = [];
@@ -725,9 +828,19 @@ function shipOrder(db: DB, o: Order, linesRaw: unknown, ctx: OpCtx): string {
     deltas.push({ productId: o.lines[i].productId, location: o.location, dOnHand: -q, dReserved: -q, kind: 'ship', docType: 'order', docId: o.id });
   }
   commitStock(db, deltas, ctx);
-  for (const [i, q] of plan) o.lines[i].shipped += q;
+  for (const [i, q] of plan) {
+    o.lines[i].shipped += q;
+    let consume = q;
+    for (const scan of o.pickScans ?? []) {
+      if (scan.voided || scan.productId !== o.lines[i].productId) continue;
+      const take = Math.min(consume, scan.qty - (scan.consumed ?? 0));
+      scan.consumed = (scan.consumed ?? 0) + take;
+      consume -= take;
+    }
+  }
   const all = o.lines.every((l) => l.shipped >= l.qty);
   o.ship = all ? 'shipped' : 'partial';
+  if (!all && !ctx.legacyReplay) o.pick = 'picking';
   if (all) o.state = 'closed';
   if (!o.dueDate) {
     const c = get(db, 'clients', o.clientId);
@@ -875,7 +988,8 @@ export function repeatPreview(db: DB, orderId: ID, at?: string): RepeatPreviewRe
 /** Свободный остаток к распределению по заказу (без учёта ожидающих подтверждения). */
 function orderFree(db: DB, o: Order): { debtFree: number; restFree: number } {
   const op = orderPayment(db, o);
-  const free = Math.max(0, op.due - op.pending);
+  const due = o.state === 'draft' ? Math.max(0, o.total - op.paid) : op.due;
+  const free = Math.max(0, due - op.pending);
   const debtFree = Math.max(0, Math.min(free, op.debt - op.pending));
   return { debtFree, restFree: free - debtFree };
 }
@@ -1004,6 +1118,7 @@ function paymentClient(db: DB, payload: PaymentClientPayload, ctx: OpCtx): OpRes
   const notes: string[] = [];
   if (status === 'pending') notes.push('Ждёт подтверждения банка — долг не уменьшен');
   if (amount > allocated) notes.push(`Аванс ${rub(amount - allocated)}`);
+  notes.push(...reserveAfterPayment(db, pay, ctx));
   return { id: pay.id, info: notes.join('. ') || undefined };
 }
 
@@ -1015,7 +1130,7 @@ function paymentConfirm(db: DB, payload: { paymentId: ID }, ctx: OpCtx): OpResul
   if (pay.status !== 'pending') fail(pay.status === 'posted' ? 'Платёж уже проведён' : 'Сначала определите плательщика');
   pay.status = 'posted';
   audit(db, ctx, 'payment', pay.id, `Платёж №${pay.number} на ${rub(pay.amount)} подтверждён банком`);
-  return { id: pay.id, info: 'Оплата проведена, долг уменьшен' };
+  return { id: pay.id, info: ['Оплата проведена, долг уменьшен', ...reserveAfterPayment(db, pay, ctx)].join('. ') };
 }
 
 function paymentIdentify(db: DB, payload: { paymentId: ID; clientId: ID; allocations?: { orderId: ID; amount: number }[] }, ctx: OpCtx): OpResult {
@@ -1030,7 +1145,7 @@ function paymentIdentify(db: DB, payload: { paymentId: ID; clientId: ID; allocat
   pay.status = 'posted';
   pay.allocations = allocations;
   audit(db, ctx, 'payment', pay.id, `Неопознанный платёж №${pay.number} на ${rub(pay.amount)} разнесён: ${client.name}`);
-  return { id: pay.id };
+  return { id: pay.id, info: reserveAfterPayment(db, pay, ctx).join('. ') || undefined };
 }
 
 function paymentRefund(
@@ -2534,11 +2649,11 @@ function parseContacts(db: DB, raw: unknown): ClientContact[] {
 
 function ownerCheck(db: DB, ownerId: unknown, segment: string): ID | null {
   if (ownerId === null || ownerId === undefined || ownerId === '') {
-    if (segment !== 'retail') fail('Укажите ответственного: менеджера или представителя');
+    if (segment !== 'retail') fail('Укажите ответственного: владельца, менеджера или представителя');
     return null;
   }
   const e = get(db, 'employees', String(ownerId));
-  if (!e || !e.roles.some((r) => r === 'manager' || r === 'rep')) fail('Ответственный — менеджер или представитель');
+  if (!e || !e.active || !e.roles.some((r) => r === 'owner' || r === 'manager' || r === 'rep')) fail('Ответственный - активный владелец, менеджер или представитель');
   return e.id;
 }
 
@@ -2734,9 +2849,16 @@ function settingsUpdate(
   const next: Settings = { ...s, company: { ...s.company }, discountLimits: { ...s.discountLimits } };
   if (patch.company !== undefined) {
     const c = obj(patch.company);
-    for (const k of Object.keys(s.company) as (keyof Settings['company'])[]) {
-      if (c[k] !== undefined && c[k] !== s.company[k]) {
-        next.company[k] = text(c[k], 'Реквизиты', false);
+    const companyKeys = ['name', 'legalName', 'inn', 'address', 'phone', 'bank', 'account', 'bik', 'correspondentAccount', 'kpp'] as const;
+    for (const k of companyKeys) {
+      if (c[k] === undefined) continue;
+      let value = text(c[k], 'Реквизиты', false);
+      if (k === 'bik' || k === 'correspondentAccount') {
+        value = value.replace(/\s/g, '');
+        if (value && !(k === 'bik' ? /^\d{9}$/ : /^\d{1,20}$/).test(value)) fail(k === 'bik' ? 'БИК - 9 цифр' : 'Корреспондентский счёт - только цифры, не более 20');
+      }
+      if (value !== (s.company[k] ?? '')) {
+        next.company[k] = value;
         changes.push('реквизиты');
       }
     }
@@ -2872,6 +2994,8 @@ export const ops = {
   'order.cancel': orderCancel,
   'order.pick': orderPick,
   'order.pickProgress': orderPickProgress,
+  'order.pickScan': orderPickScan,
+  'order.pickReset': orderPickReset,
   'order.ship': orderShip,
 
   'payment.client': paymentClient,

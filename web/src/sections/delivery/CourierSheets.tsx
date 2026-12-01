@@ -90,7 +90,7 @@ export function DeliverSheet({ id, onClose }: { id: ID; onClose: () => void }) {
     }
   };
 
-  const submit = () => {
+  const submit = async () => {
     if (method !== 'none' && got <= 0 && toCollect > 0) {
       setError('Введите сумму или выберите «Денег нет»');
       return;
@@ -116,7 +116,7 @@ export function DeliverSheet({ id, onClose }: { id: ID; onClose: () => void }) {
     if (less || (method === 'none' && toCollect > 0)) parts.push(`${fmt.money(toCollect - got)} — в долге клиента`);
     const okText = isCourier ? parts.join('. ') : `Доставка № ${d.number}: вручено${got ? `, получено ${fmt.money(got)}` : ''}`;
     // курьеру — без хвоста про WhatsApp: сообщение и так длинное
-    const r = run('delivery.deliver', payload, okText, isCourier ? { info: 'none' } : {});
+    const r = await run('delivery.deliver', payload, okText, isCourier ? { info: 'none' } : {});
     if (r.ok) onClose();
     else setError(r.error ?? null);
   };
@@ -278,7 +278,7 @@ export function FailSheet({ id, onClose }: { id: ID; onClose: () => void }) {
     setWishIv((iv) => intervalFor(iv, v, c));
   };
 
-  const submit = () => {
+  const submit = async () => {
     if (!reason) {
       setError('Выберите причину');
       return;
@@ -299,7 +299,7 @@ export function FailSheet({ id, onClose }: { id: ID; onClose: () => void }) {
     if (reason !== OTHER && text) payload.comment = text;
     if (reason === ASKED) payload.wish = { date: wishDate, interval: wishIv };
     const okText = isCourier ? 'Отмечено: не удалось. Диспетчер решит, когда привезти снова' : `Доставка № ${d.number}: не удалось — ${payload.reason.toLowerCase()}`;
-    const r = run('delivery.fail', payload, okText, { info: 'none' });
+    const r = await run('delivery.fail', payload, okText, { info: 'none' });
     if (r.ok) onClose();
     else setError(r.error ?? null);
   };
@@ -387,7 +387,7 @@ export function DelaySheet({ id, onClose }: { id: ID; onClose: () => void }) {
     );
   const afterInterval = d.date === c.today && minutesOf(until) > intervalEnd(d.interval);
 
-  const submit = () => {
+  const submit = async () => {
     if (!reason) {
       setError('Выберите причину');
       return;
@@ -407,7 +407,7 @@ export function DelaySheet({ id, onClose }: { id: ID; onClose: () => void }) {
     }
     const why = reason === OTHER ? text : text ? `${reason}, ${text}` : reason;
     const okText = isCourier ? `Отмечено: задерживаюсь до ${until}. Диспетчер увидит` : `Доставка № ${d.number}: задерживается до ${until}`;
-    const r = run('delivery.delay', { deliveryId: d.id, until, reason: why }, okText, { info: 'none' });
+    const r = await run('delivery.delay', { deliveryId: d.id, until, reason: why }, okText, { info: 'none' });
     if (r.ok) onClose();
     else setError(r.error ?? null);
   };

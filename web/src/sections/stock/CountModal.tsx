@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ClipboardCheck } from 'lucide-react';
 import type { ID, LocationKey, Product } from '../../data/types';
-import { useDB, useDBVersion } from '../../data/store';
+import { getDB, useDB, useDBVersion } from '../../data/store';
 import { categoryFamily, indexes, stockIndex } from '../../data/selectors';
 import { get } from '../../data/idx';
 import { useSession } from '../../roles/session';
@@ -137,7 +137,7 @@ export function CountModal({ onClose, preset }: { onClose: () => void; preset?: 
 
   const setPart = (id: ID, part: keyof Fact, v: string) => setFact((x) => ({ ...x, [id]: { ...(x[id] ?? { b: '', s: '' }), [part]: v.replace(/[^\d]/g, '') } }));
 
-  const submit = (confirmed = false) => {
+  const submit = async (confirmed = false) => {
     setError(null);
     if (!counted.length) return setError('Введите факт хотя бы по одной позиции. Пустые строки в пересчёт не попадут');
     if (big.length && !confirmed) {
@@ -146,14 +146,14 @@ export function CountModal({ onClose, preset }: { onClose: () => void; preset?: 
     }
     const cat = db.categories.find((c) => c.id === categoryId);
     const bigText = big.length ? `. Крупная недостача: ${big.map((x) => `${shortName(x.r.p)} −${x.d * -1} шт (${bigReason[x.r.p.id]})`).join('; ')}` : '';
-    const r = act(
+    const r = await act(
       'stock.count',
       { location, lines: counted.map((x) => ({ productId: x.p.id, qty: totalOf(x.p) })), comment: `Пересчёт: ${placeName(location).toLowerCase()}, ${cat?.name ?? 'выборочно'}${bigText}`.slice(0, 2000) },
       me.id,
     );
     setAskBig(false);
     if (!r.ok) return setError(r.error);
-    const doc = r.id ? get(db, 'stockDocs', r.id) : undefined;
+    const doc = r.id ? get(getDB(), 'stockDocs', r.id) : undefined;
     setResult({ number: doc?.number ?? null, info: r.info ?? 'Пересчёт проведён' });
     toast(`Пересчёт${doc ? ` № ${doc.number}` : ''} проведён`);
   };

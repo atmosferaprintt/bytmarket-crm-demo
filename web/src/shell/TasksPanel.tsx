@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Plus, Link2, UserRound } from 'lucide-react';
-import { dispatch, useDB } from '../data/store';
+import { dispatchAsync as dispatch, useDB } from '../data/store';
 import type { Task } from '../data/types';
 import { useSession } from '../roles/session';
 import { useScoped } from '../roles/scope';
@@ -37,8 +37,8 @@ export function TasksPanel({ onClose }: { onClose: () => void }) {
 
   const list = groups[filter];
 
-  const toggle = (t: Task) => {
-    const r = dispatch(t.state === 'open' ? 'task.complete' : 'task.reopen', { taskId: t.id }, me.id);
+  const toggle = async (t: Task) => {
+    const r = await dispatch(t.state === 'open' ? 'task.complete' : 'task.reopen', { taskId: t.id }, me.id);
     if (!r.ok) toast(r.error, 'error');
   };
 

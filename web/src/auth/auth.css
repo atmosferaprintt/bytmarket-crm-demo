@@ -1,0 +1,9 @@
+.auth-page { min-height: 100dvh; display: grid; place-items: center; padding: var(--sp-6); background: var(--page); }
+.auth-form { width: min(100%,420px); padding: 32px; background: var(--panel); border-radius: var(--r-card); display: flex; flex-direction: column; gap: var(--sp-4); }
+.auth-logo { width: 240px; max-width: 100%; align-self: center; margin-bottom: var(--sp-4); }
+.auth-owner { display: flex; align-items: center; gap: var(--sp-2); color: var(--green-700); font-weight: 700; }
+.auth-form h1 { font-size: var(--fs-24); margin: 0; }
+.auth-form p { margin: 0 0 var(--sp-2); color: var(--ink-2); }
+.auth-form input, .auth-form .btn { min-height: 46px; }
+.auth-connection { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--ink-2); }
+@media(max-width:480px){ .auth-form{padding:24px;} .auth-page{padding:16px;} }

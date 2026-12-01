@@ -1,5 +1,6 @@
 /* Период для обзора и отчётов: вид (день, неделя, месяц, квартал) и дата внутри него. Стрелки сдвигают на один период. */
 import { useEffect, useState } from 'react';
+import { isServerMode } from '../../data/remote';
 import type { ISODate } from '../../data/types';
 import type { DateRange, PeriodKind } from '../../data/selectors';
 import { previousRange } from '../../data/selectors';
@@ -10,10 +11,9 @@ export interface PeriodState {
   anchor: ISODate;
 }
 
-/** Период по умолчанию для обзора и отчётов: месяц. В первую неделю месяца — прошлый полный месяц:
-    пять неполных дней дают ложный минус ко всему. */
+/** Рабочая база открывает текущий месяц. Демо в первую неделю показывает прошлый полный месяц. */
 export function defaultPeriod(today: ISODate): PeriodState {
-  return { kind: 'month', anchor: Number(today.slice(8, 10)) <= 7 ? plusDays(firstOfMonth(today), -1) : today };
+  return { kind: 'month', anchor: !isServerMode && Number(today.slice(8, 10)) <= 7 ? plusDays(firstOfMonth(today), -1) : today };
 }
 
 /* Один выбранный период на обзор и отчёты: перешли с обзора в отчёт — период тот же. Живёт до перезагрузки. */

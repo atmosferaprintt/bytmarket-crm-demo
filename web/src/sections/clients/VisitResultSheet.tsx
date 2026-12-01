@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { PhoneCall, ShoppingCart, XCircle } from 'lucide-react';
 import type { ID, Visit, VisitResult } from '../../data/types';
 import { REFUSAL_REASONS } from '../../data/types';
-import { dispatch, getDB, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, getDB, useDB, useDBVersion } from '../../data/store';
 import { indexes } from '../../data/selectors';
 import { useSession } from '../../roles/session';
 import { Button, Checkbox, ConfirmButton, Field, Input, Notice, Textarea, cx, fmt, toast } from '../../ui';
@@ -56,7 +56,7 @@ export function VisitResultSheet({
     return db.orders.filter((o) => o.clientId === visit.clientId && o.authorId === me.id && o.createdAt.slice(0, 10) === today && o.state !== 'cancelled' && !linked.has(o.id));
   }, [db, version, visit.clientId, me.id, today]);
 
-  const complete = (payload: Record<string, unknown>, okText: string, res: VisitResult | 'missed', orderId?: ID) => {
+  const complete = async (payload: Record<string, unknown>, okText: string, res: VisitResult | 'missed', orderId?: ID) => {
     const fresh = getDB().visits.find((v) => v.id === visit.id);
     if (fresh && fresh.state !== 'planned') {
       // визит уже закрыт (например, окно заказа само отметило визит)
@@ -64,7 +64,7 @@ export function VisitResultSheet({
       onDone({ result: res, orderId });
       return true;
     }
-    const r = dispatch('visit.complete', { visitId: visit.id, comment: comment.trim(), ...payload }, me.id);
+    const r = await dispatch('visit.complete', { visitId: visit.id, comment: comment.trim(), ...payload }, me.id);
     if (!r.ok) {
       setError(r.error);
       return false;
@@ -74,12 +74,12 @@ export function VisitResultSheet({
     return true;
   };
 
-  const withOrder = (orderId: ID) => {
+  const withOrder = async (orderId: ID) => {
     const o = getDB().orders.find((x) => x.id === orderId);
-    complete({ result: 'order', orderId }, o ? `Визит закрыт: заявка № ${o.number} на ${fmt.money(o.total)}` : 'Визит закрыт с заявкой', 'order', orderId);
+    await complete({ result: 'order', orderId }, o ? `Визит закрыт: заявка № ${o.number} на ${fmt.money(o.total)}` : 'Визит закрыт с заявкой', 'order', orderId);
   };
 
-  const submit = () => {
+  const submit = async () => {
     setError(null);
     if (!result) {
       setError('Выберите, чем закончился визит');
@@ -94,12 +94,12 @@ export function VisitResultSheet({
         setError('Выберите причину отказа — без неё отказ не сохранить');
         return;
       }
-      complete({ result: 'refusal', refusalReason: reason }, noOrder ? `Записано: без заказа — ${reason.toLowerCase()}` : `Отказ записан: ${reason.toLowerCase()}`, 'refusal');
+      await complete({ result: 'refusal', refusalReason: reason }, noOrder ? `Записано: без заказа — ${reason.toLowerCase()}` : `Отказ записан: ${reason.toLowerCase()}`, 'refusal');
       return;
     }
-    const ok = complete({ result: 'callback' }, 'Записано: перезвонить', 'callback');
+    const ok = await complete({ result: 'callback' }, 'Записано: перезвонить', 'callback');
     if (ok && callbackTask && client) {
-      const t = dispatch('task.create', { title: `Перезвонить: ${client.name}`, assigneeId: me.id, due: callbackDate, link: { type: 'client', id: client.id } }, me.id);
+      const t = await dispatch('task.create', { title: `Перезвонить: ${client.name}`, assigneeId: me.id, due: callbackDate, link: { type: 'client', id: client.id } }, me.id);
       if (!t.ok) toast(t.error, 'error');
     }
   };

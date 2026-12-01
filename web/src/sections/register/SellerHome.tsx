@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRightLeft, ScanBarcode } from 'lucide-react';
 import type { ID, Product, Promo } from '../../data/types';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import { activePromos, dailySeries, priceFor, promoApplies, shiftSummary, stockOf } from '../../data/selectors';
 import { useSession } from '../../roles/session';
 import { useScoped } from '../../roles/scope';
@@ -61,8 +61,8 @@ export default function Home() {
   );
   const low = lowAll.slice(0, 6);
 
-  const askMove = (p: Product) => {
-    const r = requestMoveToShop(db, me.id, p, moveQty(db, p));
+  const askMove = async (p: Product) => {
+    const r = await requestMoveToShop(db, me.id, p, moveQty(db, p));
     if (!r.ok) toast(r.error, 'error');
     else toast(r.text);
   };
@@ -73,8 +73,8 @@ export default function Home() {
     [myTasks, today],
   );
   const doneToday = myTasks.filter((t) => t.state === 'done' && t.doneAt?.slice(0, 10) === today).length;
-  const toggle = (id: ID) => {
-    const r = dispatch('task.complete', { taskId: id }, me.id);
+  const toggle = async (id: ID) => {
+    const r = await dispatch('task.complete', { taskId: id }, me.id);
     if (!r.ok) toast(r.error, 'error');
     else toast('Задача выполнена');
   };

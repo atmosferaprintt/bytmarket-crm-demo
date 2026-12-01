@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { PackKey, Product } from '../../data/types';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import { isEan13 } from '../../data/codes';
 import { useSession } from '../../roles/session';
 import { Button, Checkbox, Field, Input, Modal, MoneyInput, Notice, Select, cx, fmt, toast } from '../../ui';
@@ -52,7 +52,7 @@ function fromProduct(p?: Product): FormState {
       retail: '',
       wholesale: '',
       cost: '',
-      minStock: '',
+      minStock: 50,
       supplierIds: [],
       expiryTracked: false,
       marking: false,
@@ -90,7 +90,14 @@ export default function ProductForm({ product, onClose, onSaved }: { product?: P
   const version = useDBVersion();
   const { me, can } = useSession();
   const seeCost = can('seeCost');
-  const [f, setF] = useState<FormState>(() => fromProduct(product));
+  const [f, setF] = useState<FormState>(() => {
+    const initial = fromProduct(product);
+    if (!product) {
+      if (db.brands.length === 1) initial.brandId = db.brands[0].id;
+      if (db.categories.length === 1) initial.categoryId = db.categories[0].id;
+    }
+    return initial;
+  });
   const [error, setError] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => {
@@ -152,7 +159,7 @@ export default function ProductForm({ product, onClose, onSaved }: { product?: P
   const setPack = (i: number, patch: Partial<PackRow>) => set('packs', f.packs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const removePack = (i: number) => set('packs', f.packs.filter((_, j) => j !== i));
 
-  const save = () => {
+  const save = async () => {
     setTried(true);
     setError(null);
     if (missing.length) {
@@ -182,7 +189,7 @@ export default function ProductForm({ product, onClose, onSaved }: { product?: P
       scent: orNull(f.scent),
       retailPrice: retail!,
       wholesalePrice: wholesale ?? retail!,
-      minStock: f.minStock === '' ? 0 : f.minStock,
+      minStock: f.minStock === '' ? (product ? product.minStock : 50) : f.minStock,
       supplierIds: f.supplierIds,
       expiryTracked: f.expiryTracked,
       marking: f.marking,
@@ -190,7 +197,7 @@ export default function ProductForm({ product, onClose, onSaved }: { product?: P
       ...(seeCost ? { cost } : {}),
     };
     if (!product) {
-      const r = dispatch('product.create', { ...data, packs }, me.id);
+      const r = await dispatch('product.create', { ...data, packs }, me.id);
       if (!r.ok) return setError(r.error);
       toast('Товар добавлен в каталог');
       onSaved(r.id ?? '');
@@ -221,7 +228,7 @@ export default function ProductForm({ product, onClose, onSaved }: { product?: P
       onClose();
       return;
     }
-    const r = dispatch('product.update', { productId: p.id, patch }, me.id);
+    const r = await dispatch('product.update', { productId: p.id, patch }, me.id);
     if (!r.ok) return setError(r.error);
     toast(patch.retailPrice !== undefined || patch.wholesalePrice !== undefined ? 'Карточка сохранена, новая цена записана в историю' : 'Карточка сохранена');
     onSaved(p.id);
@@ -390,7 +397,7 @@ export default function ProductForm({ product, onClose, onSaved }: { product?: P
           <h3 className="prd-block-title">Склад и учёт</h3>
           <div className="prd-form-grid-4">
             <Field label="Минимальный остаток, шт">
-              <Input inputMode="numeric" className="num" value={f.minStock === '' ? '' : String(f.minStock)} placeholder="0" onChange={(e) => set('minStock', numOrEmpty(e.target.value))} />
+              <Input inputMode="numeric" className="num" value={f.minStock === '' ? '' : String(f.minStock)} placeholder="50" onChange={(e) => set('minStock', numOrEmpty(e.target.value))} />
             </Field>
           </div>
           <div>

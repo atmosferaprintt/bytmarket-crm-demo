@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarClock, CheckCircle2, ChevronRight, Phone, Plus, Repeat } from 'lucide-react';
 import type { Client, ID, Order } from '../../data/types';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import { clientBalance, indexes, salesForPeriod } from './data';
 import { useSession } from '../../roles/session';
 import { useScoped } from '../../roles/scope';
@@ -97,8 +97,8 @@ export default function Home() {
   const planPct = data.plan && data.plan.amount > 0 ? (data.fact / data.plan.amount) * 100 : 0;
   const expectedPct = (dayOfMonth / daysInMonth) * 100;
 
-  const doneTask = (id: ID) => {
-    const r = dispatch('task.complete', { taskId: id }, me.id);
+  const doneTask = async (id: ID) => {
+    const r = await dispatch('task.complete', { taskId: id }, me.id);
     if (!r.ok) toast(r.error, 'error');
     else toast('Задача выполнена');
   };

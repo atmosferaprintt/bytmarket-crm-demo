@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import type { ID, PayMethod, ReturnReason } from '../../data/types';
 import { PAY_METHOD_NAMES, RETURN_REASONS } from '../../data/types';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import { indexes, orderPayment, orderReturns } from './data';
 import { useSession } from '../../roles/session';
 import { Button, Field, Input, Modal, Notice, QtyInput, Segmented, Select, StatList, StatRow, cx, fmt, toast } from '../../ui';
@@ -74,14 +74,14 @@ export function ReturnModal({ orderId, onClose, onDone }: ReturnModalProps) {
   const refundable = Math.min(amount, overAfter);
   const client = idx.clients.get(o.clientId);
 
-  const submit = () => {
+  const submit = async () => {
     if (busy || sent.current) return;
     if (!picked.length) {
       setError('Укажите, сколько штук возвращают');
       return;
     }
     setBusy(true);
-    const r = dispatch(
+    const r = await dispatch(
       'return.create',
       {
         orderId: o.id,

@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import type { Promo } from '../../data/types';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import { plusDays } from '../../data/dates';
 import { useSession } from '../../roles/session';
 import { Button, Field, Input, Modal, MoneyInput, Notice, SearchInput, Segmented, Select, fmt, toast } from '../../ui';
@@ -77,14 +77,14 @@ export default function PromoForm({ onClose, onSaved }: { onClose: () => void; o
         }).length
       : 0;
 
-  const save = () => {
+  const save = async () => {
     setError(null);
     if (!name.trim()) return setError('Назовите акцию: её увидят продавцы и представители');
     if (!target) return setError(type === 'products' ? 'Добавьте товары в акцию' : type === 'category' ? 'Выберите категорию' : 'Выберите бренд');
     if (!v) return setError(kind === 'percent' ? 'Укажите процент скидки' : 'Укажите цену по акции');
     if (kind === 'percent' && v > 90) return setError('Скидка по акции — не больше 90 %');
     if (end < start) return setError('Акция заканчивается раньше, чем начинается');
-    const r = dispatch('promo.create', { name: name.trim(), target, kind, value: v, start, end, audience }, me.id);
+    const r = await dispatch('promo.create', { name: name.trim(), target, kind, value: v, start, end, audience }, me.id);
     if (!r.ok) return setError(r.error);
     toast(start <= today ? 'Акция запущена — товары отмечены в каталоге' : `Акция начнётся ${fmt.date(start)}`);
     onSaved?.(r.id ?? '');

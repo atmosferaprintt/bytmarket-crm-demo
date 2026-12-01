@@ -28,11 +28,11 @@ export function PaySupplierModal({ supplierId, purchaseId, onClose }: { supplier
   const money = accountBalances(db)[account];
   const limit = row ? row.debt : bal.debt;
 
-  const submit = () => {
+  const submit = async () => {
     setError(null);
     if (!amount) return setError('Укажите сумму');
     if (row && amount > row.debt) return setError(`По закупке № ${pu?.number} к оплате ${fmt.money(row.debt)}`);
-    const r = act(
+    const r = await act(
       'payment.supplier',
       {
         supplierId,

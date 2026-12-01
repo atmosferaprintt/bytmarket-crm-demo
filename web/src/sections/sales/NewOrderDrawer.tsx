@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleCheck, Clock, History, Info, PackageCheck, ScanBarcode, Send, Store, Trash2, UserRound, X } from 'lucide-react';
 import type { Client, ID, ISODate, OrderSource, PackKey, Product } from '../../data/types';
-import { dispatch, nowDemo, useDB, useDBVersion } from '../../data/store';
+import { isServerMode } from '../../data/remote';
+import { dispatchAsync as dispatch, getDB, nowDemo, useDB, useDBVersion } from '../../data/store';
 import { clientBalance, indexes, priceFor, repeatPreviewSafe, stockIndex } from './data';
 import { useSession } from '../../roles/session';
 import { useScoped } from '../../roles/scope';
@@ -52,7 +53,7 @@ export interface NewOrderProps {
   /** что из сообщения не нашли или стоит проверить — показываем над строками */
   fromMessage?: { found: number; unsure: string[]; missed: string[] };
   onClose: () => void;
-  onCreated?: (orderId: ID) => void;
+  onCreated?: (orderId: ID) => void | Promise<void>;
 }
 
 /** Новый оптовый заказ (у представителя — заявка без резерва). Общий: используют Продажи, Клиенты, визиты, Чаты. */
@@ -281,41 +282,45 @@ export function OrderEditor({ clientId: clientProp, pointId: pointProp, repeatOf
   const deliveryNote = state.fulfillment === 'delivery' ? `Доставка ${fmt.date(state.date)}, ${state.interval}` : 'Самовывоз';
   const orderSource: OrderSource | undefined = source ?? (chatId ? 'chat' : repeatOf ? 'repeat' : undefined);
 
-  const finish = (orderId: ID, message: string, withDelivery: boolean) => {
+  const finish = async (orderId: ID, message: string, withDelivery: boolean) => {
     if (withDelivery && state.fulfillment === 'delivery') {
-      const d = dispatch('delivery.create', { orderId, date: state.date, interval: state.interval, pointId: point?.id }, me.id);
+      const d = await dispatch('delivery.create', { orderId, date: state.date, interval: state.interval, pointId: point?.id }, me.id);
       if (!d.ok) toast(`Заказ создан, доставку оформите отдельно: ${d.error}`, 'error');
     }
     // представитель без связи: заявка сохранена в телефоне и уйдёт, когда связь появится
-    const noLink = !confirmsSelf && offline.on;
+    const noLink = !isServerMode && !confirmsSelf && offline.on;
     if (noLink) queueOffline(orderId);
     // заказ из переписки: номер и сумму клиент получит автосообщением «Заказ принят»; если оно выключено или это заявка — пишем сами
     const wa = db.settings.whatsapp;
-    if (chatId && wa.connected && !noLink && !(confirmsSelf && wa.auto.confirmed)) {
+    if (!isServerMode && chatId && wa.connected && !noLink && !(confirmsSelf && wa.auto.confirmed)) {
       const o = getOrderNumber(orderId);
-      dispatch('chat.send', { chatId, text: `Оформили ${confirmsSelf ? 'заказ' : 'заявку'} № ${o} на ${fmt.money(calc.total)}. ${deliveryNote}.`, orderId }, me.id);
+      const sent = await dispatch('chat.send', { chatId, text: `Оформили ${confirmsSelf ? 'заказ' : 'заявку'} № ${o} на ${fmt.money(calc.total)}. ${deliveryNote}.`, orderId }, me.id);
+      if (!sent.ok) toast(`Заказ сохранён, сообщение не отправлено: ${sent.error}`, 'error');
     }
     // заявка из визита: результат визита «Заказ» ставится сам
     if (visitId) {
-      const v = db.visits.find((x) => x.id === visitId);
-      if (v && v.state === 'planned') dispatch('visit.complete', { visitId, result: 'order', orderId }, me.id);
+      const v = getDB().visits.find((x) => x.id === visitId);
+      if (v && v.state === 'planned') {
+        const visit = await dispatch('visit.complete', { visitId, result: 'order', orderId }, me.id);
+        if (!visit.ok) toast(`Заказ сохранён, визит не закрыт: ${visit.error}`, 'error');
+      }
     }
     dropDraft(draftKey);
     toast(noLink ? `Заявка № ${getOrderNumber(orderId)} сохранена в телефоне, отправим, когда появится связь` : message);
-    if (onCreated) onCreated(orderId);
+    if (onCreated) await onCreated(orderId);
     else {
       onClose();
       openEntity('order', orderId);
     }
   };
-  const getOrderNumber = (id: ID) => db.orders.find((o) => o.id === id)?.number ?? '';
+  const getOrderNumber = (id: ID) => getDB().orders.find((o) => o.id === id)?.number ?? '';
 
   const fail = (msg: string) => {
     setError(fixNo(msg));
     setBusy(false);
   };
 
-  const submit = () => {
+  const submit = async () => {
     if (busy) return;
     if (!client) return fail('Выберите клиента');
     if (!state.lines.length) return fail('Добавьте хотя бы один товар');
@@ -323,36 +328,34 @@ export function OrderEditor({ clientId: clientProp, pointId: pointProp, repeatOf
     const comment = !confirmsSelf && state.fulfillment === 'delivery' ? [state.comment, `Желаемая доставка: ${fmt.date(state.date)}, ${state.interval}`].filter(Boolean).join('. ') : state.comment;
 
     if (editing) {
-      const u = dispatch('order.update', { orderId: editing.id, lines: linesPayload(), comment, pointId: point?.id, fulfillment: state.fulfillment, ...(editing.state === 'draft' && !confirmsSelf ? { state: 'request' as const } : {}) }, me.id);
+      const u = await dispatch('order.update', { orderId: editing.id, lines: linesPayload(), comment, pointId: point?.id, fulfillment: state.fulfillment, ...(editing.state === 'draft' ? { state: 'request' as const } : {}) }, me.id);
       if (!u.ok) return fail(u.error);
-      if (!confirmsSelf) return finish(editing.id, `Заявка № ${editing.number} отправлена менеджеру`, false);
-      const c = dispatch('order.confirm', { orderId: editing.id, override: isOwner && override }, me.id);
-      if (!c.ok) return fail(`Изменения сохранены, но заказ не подтверждён: ${c.error}`);
-      return finish(editing.id, `Заказ № ${editing.number} подтверждён, товар зарезервирован`, true);
+      return finish(editing.id, `Заявка № ${editing.number} сохранена. Резерв после подтверждения оплаты`, false);
     }
 
     // менеджер при просрочке или превышении лимита — на согласование владельцу
     if (confirmsSelf && !isOwner && hardProblems.length) {
-      const r = dispatch('order.create', { clientId: client.id, pointId: point?.id, lines: linesPayload(), state: 'request', source: orderSource, fulfillment: state.fulfillment, comment: [state.comment, `Желаемая доставка: ${fmt.date(state.date)}, ${state.interval}`].filter(Boolean).join('. '), idempotencyKey: ikRef.current }, me.id);
+      const r = await dispatch('order.create', { clientId: client.id, pointId: point?.id, lines: linesPayload(), state: 'request', source: orderSource, fulfillment: state.fulfillment, comment: [state.comment, `Желаемая доставка: ${fmt.date(state.date)}, ${state.interval}`].filter(Boolean).join('. '), idempotencyKey: ikRef.current }, me.id);
       if (!r.ok || !r.id) return fail(r.ok ? 'Заказ не создан' : r.error);
       const owner = db.employees.find((e) => e.active && e.roles.includes('owner'));
       if (owner) {
-        dispatch(
+        const task = await dispatch(
           'task.create',
           { title: `Согласовать заказ № ${getOrderNumber(r.id)}: ${hardProblems.map((p) => p.text).join('; ')}`, assigneeId: owner.id, due: today, priority: 'high', link: { type: 'order', id: r.id }, kind: 'approve_order' },
           me.id,
         );
+        if (!task.ok) return fail(`Заказ сохранён, задача согласования не создана: ${task.error}`);
       }
       return finish(r.id, `Заказ № ${getOrderNumber(r.id)} отправлен владельцу на согласование`, false);
     }
 
-    const r = dispatch(
+    const r = await dispatch(
       'order.create',
       {
         clientId: client.id,
         pointId: point?.id,
         lines: linesPayload(),
-        state: confirmsSelf ? 'confirmed' : 'request',
+        state: 'request',
         source: orderSource,
         location: 'warehouse',
         fulfillment: state.fulfillment,
@@ -364,23 +367,23 @@ export function OrderEditor({ clientId: clientProp, pointId: pointProp, repeatOf
     );
     if (!r.ok || !r.id) return fail(r.ok ? 'Заказ не создан' : r.error);
     const n = getOrderNumber(r.id);
-    finish(r.id, confirmsSelf ? `Заказ № ${n} подтверждён, товар зарезервирован` : `Заявка № ${n} отправлена менеджеру`, confirmsSelf);
+    await finish(r.id, `Заявка № ${n} создана. Резерв после подтверждения оплаты`, false);
   };
 
-  const saveDraft = () => {
+  const saveDraft = async () => {
     if (busy) return;
     if (!client) return fail('Выберите клиента');
     if (!state.lines.length) return fail('Добавьте хотя бы один товар — пустой черновик не сохраняется');
     setBusy(true);
     if (editing) {
-      const u = dispatch('order.update', { orderId: editing.id, lines: linesPayload(), comment: state.comment, pointId: point?.id, fulfillment: state.fulfillment }, me.id);
+      const u = await dispatch('order.update', { orderId: editing.id, lines: linesPayload(), comment: state.comment, pointId: point?.id, fulfillment: state.fulfillment }, me.id);
       if (!u.ok) return fail(u.error);
       dropDraft(draftKey);
       toast(`Изменения в заказе № ${editing.number} сохранены`);
       onClose();
       return;
     }
-    const r = dispatch('order.create', { clientId: client.id, pointId: point?.id, lines: linesPayload(), state: 'draft', source: orderSource, fulfillment: state.fulfillment, comment: state.comment, idempotencyKey: ikRef.current + '-d' }, me.id);
+    const r = await dispatch('order.create', { clientId: client.id, pointId: point?.id, lines: linesPayload(), state: 'draft', source: orderSource, fulfillment: state.fulfillment, comment: state.comment, idempotencyKey: ikRef.current + '-d' }, me.id);
     if (!r.ok || !r.id) return fail(r.ok ? 'Черновик не сохранён' : r.error);
     dropDraft(draftKey);
     toast(`Черновик № ${getOrderNumber(r.id)} сохранён — товар не зарезервирован`);
@@ -454,7 +457,7 @@ export function OrderEditor({ clientId: clientProp, pointId: pointProp, repeatOf
   const minBlocks = confirmsSelf && !isOwner && !!minProblem && !toApproval;
   const editBlocked = !!editing && confirmsSelf && !isOwner && hardProblems.length > 0;
   const mainDisabled = !client || !state.lines.length || needsAck || shortBlocks || ownerNeedsOverride || minBlocks || editBlocked;
-  const mainLabel = !confirmsSelf ? 'Отправить заявку' : toApproval ? 'Отправить на согласование' : 'Подтвердить и зарезервировать';
+  const mainLabel = !confirmsSelf ? 'Отправить заявку' : toApproval ? 'Отправить на согласование' : 'Создать заявку';
   const mainTitle = needsAck
     ? 'Сначала отметьте, что изменения проверены'
     : shortBlocks

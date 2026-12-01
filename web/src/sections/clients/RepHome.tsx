@@ -5,7 +5,7 @@ import { PageHeader } from '../../shell/PageHeader';
 import { EntityLink, useOpenEntity } from '../../shell/entities';
 import { TaskModal } from '../../shell/TaskModal';
 import type { Client, ClientPoint, ID, Order, Task, Visit, VisitResult } from '../../data/types';
-import { dispatch, nowDemo, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, nowDemo, useDB, useDBVersion } from '../../data/store';
 import { clientBalances, indexes, orderPayment, type ClientBalance } from '../../data/selectors';
 import { useSession } from '../../roles/session';
 import { useScoped } from '../../roles/scope';
@@ -78,8 +78,8 @@ export default function Home() {
     setStarted((s) => ({ ...s, [v.id]: clockNow() }));
   };
 
-  const skip = (v: Visit) => {
-    const r = dispatch('visit.complete', { visitId: v.id, missed: true }, me.id);
+  const skip = async (v: Visit) => {
+    const r = await dispatch('visit.complete', { visitId: v.id, missed: true }, me.id);
     if (!r.ok) toast(r.error, 'error');
     else toast('Визит отмечен как несостоявшийся');
   };
@@ -533,16 +533,16 @@ function TasksCard({ tasks, today }: { tasks: Task[]; today: string }) {
   const db = useDB();
   const open = useOpenEntity();
   const idx = indexes(db);
-  const toggle = (t: Task) => {
+  const toggle = async (t: Task) => {
     const wasOpen = t.state === 'open';
-    const r = dispatch(wasOpen ? 'task.complete' : 'task.reopen', { taskId: t.id }, me.id);
+    const r = await dispatch(wasOpen ? 'task.complete' : 'task.reopen', { taskId: t.id }, me.id);
     if (!r.ok) {
       toast(r.error, 'error');
       return;
     }
     if (wasOpen)
-      undoToast('Задача выполнена', () => {
-        const back = dispatch('task.reopen', { taskId: t.id }, me.id);
+      undoToast('Задача выполнена', async () => {
+        const back = await dispatch('task.reopen', { taskId: t.id }, me.id);
         if (!back.ok) toast(back.error, 'error');
       });
   };

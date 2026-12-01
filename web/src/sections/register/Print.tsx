@@ -103,7 +103,7 @@ function PrintableReceipt({ id }: { id: ID }) {
           <span>{cardNumber(db, client)}</span>
         </div>
       ) : null}
-      <div className="reg-print-foot">Спасибо за покупку!</div>
+      <div className="reg-print-foot">Спасибо за покупку!<br />Документ внутреннего учёта. Не фискальный чек.</div>
     </div>
   );
 }
@@ -138,6 +138,7 @@ function PrintableShift({ id }: { id: ID }) {
         <div>{c.address}</div>
       </div>
       <div className="reg-print-title">Отчёт смены № {s.number}</div>
+      <div className="reg-print-foot">Внутренний отчёт CRM без фискальных данных.</div>
       <div className="reg-print-meta">
         <span>{fmt.dateShort(s.openedAt, true)}</span>
         <span>

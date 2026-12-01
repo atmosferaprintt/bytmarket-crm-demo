@@ -6,7 +6,7 @@ import { EntityLink, useOpenEntity } from '../../shell/entities';
 import { TaskModal } from '../../shell/TaskModal';
 import type { DB, ID, LocationKey, Product } from '../../data/types';
 import { LOCATION_NAMES } from '../../data/types';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import { indexes, promoApplies } from '../../data/selectors';
 import { diffDays, plusDays } from '../../data/dates';
 import { useSession } from '../../roles/session';
@@ -77,8 +77,8 @@ export default function EntityDrawer({ id, onClose }: EntityDrawerProps) {
 
   const canEdit = can('editCatalog');
   const canPrice = can('editPrices');
-  const toggleActive = () => {
-    const r = dispatch('product.update', { productId: p.id, patch: { active: !p.active } }, me.id);
+  const toggleActive = async () => {
+    const r = await dispatch('product.update', { productId: p.id, patch: { active: !p.active } }, me.id);
     if (!r.ok) return toast(r.error, 'error');
     toast(p.active ? 'Товар снят с продажи' : 'Товар снова в продаже');
   };
@@ -89,15 +89,15 @@ export default function EntityDrawer({ id, onClose }: EntityDrawerProps) {
     if (!file) return;
     try {
       const photo = await shrinkPhoto(file, 480);
-      const r = dispatch('product.photo', { productId: p.id, photo }, me.id);
+      const r = await dispatch('product.photo', { productId: p.id, photo }, me.id);
       if (!r.ok) return toast(r.error, 'error');
       toast('Фото товара загружено');
     } catch {
       toast('Не получилось открыть картинку — нужен JPEG или PNG', 'error');
     }
   };
-  const dropPhoto = () => {
-    const r = dispatch('product.photo', { productId: p.id, photo: null }, me.id);
+  const dropPhoto = async () => {
+    const r = await dispatch('product.photo', { productId: p.id, photo: null }, me.id);
     if (!r.ok) return toast(r.error, 'error');
     toast('Своё фото убрано — показываем рисунок упаковки');
   };

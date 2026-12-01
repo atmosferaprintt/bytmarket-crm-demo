@@ -106,12 +106,12 @@ export function ExpenseModal({ category: initial, onClose }: { category?: string
   const [comment, setComment] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const submit = () => {
+  const submit = async () => {
     if (busy) return;
     if (!category) return setError('Выберите категорию расхода');
     if (!amount) return setError('Укажите сумму');
     setBusy(true);
-    const r = run(
+    const r = await run(
       'payment.expense',
       { category, amount, method: ma.method, account: ma.account, comment: comment.trim() || undefined, date },
       date === today ? `Расход ${fmt.money(amount)} записан` : `Расход ${fmt.money(amount)} записан датой ${fmt.date(date)}`,
@@ -215,7 +215,7 @@ export function SupplierPayModal({ supplierId: initial, amount: initialAmount, o
     setAmount(w || b.debt || '');
   };
 
-  const submit = () => {
+  const submit = async () => {
     if (busy) return;
     if (!supplierId) return setError('Выберите поставщика');
     if (!sum) return setError('Укажите сумму');
@@ -223,7 +223,7 @@ export function SupplierPayModal({ supplierId: initial, amount: initialAmount, o
     setBusy(true);
     const allocations = purchases.filter((x) => (split[x.purchaseId] ?? 0) > 0).map((x) => ({ purchaseId: x.purchaseId, amount: split[x.purchaseId] }));
     const s = db.suppliers.find((x) => x.id === supplierId);
-    const r = run('payment.supplier', { supplierId, amount: sum, method: ma.method, account: ma.account, allocations }, `Оплачено ${s?.name ?? 'поставщику'}: ${fmt.money(sum)}`);
+    const r = await run('payment.supplier', { supplierId, amount: sum, method: ma.method, account: ma.account, allocations }, `Оплачено ${s?.name ?? 'поставщику'}: ${fmt.money(sum)}`);
     setBusy(false);
     if (!r.ok) return setError(r.error);
     onClose();
@@ -377,12 +377,12 @@ export function TransferModal({ from: f, to: t, onClose }: { from?: AccountKey; 
     if (a === to) setTo(ACCOUNT_KEYS.find((x) => x !== a)!);
   };
   const over = !!amount && amount > bal[from];
-  const submit = () => {
+  const submit = async () => {
     if (busy) return;
     if (!amount) return setError('Укажите сумму');
     if (over) return;
     setBusy(true);
-    const r = run(
+    const r = await run(
       'payment.transfer',
       { from, to, amount, comment: comment.trim() || (isCollection ? 'Инкассация' : undefined) },
       isCollection ? `Инкассация ${fmt.money(amount)} записана` : `Перемещено ${fmt.money(amount)}`,
@@ -493,12 +493,12 @@ export function RefundModal({ clientId: initial, onClose }: { clientId?: ID; onC
   const [busy, setBusy] = useState(false);
   const sum = amount === '' ? (src?.max ?? 0) : amount;
 
-  const submit = () => {
+  const submit = async () => {
     if (busy || !clientId || !src) return;
     if (!sum) return setError('Укажите сумму');
     if (sum > src.max) return setError(`Вернуть можно не больше ${fmt.money(src.max)}`);
     setBusy(true);
-    const r = run(
+    const r = await run(
       'payment.refund',
       { clientId, amount: sum, method: ma.method, account: ma.account, orderId: src.orderId, comment: comment.trim() || undefined },
       `Возврат ${fmt.money(sum)} записан`,
@@ -624,13 +624,13 @@ export function IdentifyModal({ paymentId, onClose }: { paymentId: ID; onClose: 
     setManual(null);
     setError(null);
   };
-  const submit = () => {
+  const submit = async () => {
     if (busy || !clientId) return;
     if (allocated > pay.amount) return setError('Распределено больше суммы платежа');
     setBusy(true);
     const allocations = rows.filter((r) => (split[r.order.id] ?? 0) > 0).map((r) => ({ orderId: r.order.id, amount: split[r.order.id] }));
     const c = indexes(db).clients.get(clientId);
-    const r = run('payment.identify', { paymentId, clientId, allocations }, `Поступление разнесено: ${c?.name ?? 'покупатель'}`);
+    const r = await run('payment.identify', { paymentId, clientId, allocations }, `Поступление разнесено: ${c?.name ?? 'покупатель'}`);
     setBusy(false);
     if (!r.ok) return setError(r.error);
     onClose();
@@ -739,10 +739,10 @@ export function ConfirmTransferModal({ paymentId, onClose }: { paymentId: ID; on
   }, [db, v, paymentId]);
   if (!data) return null;
   const { p, client, author, lines, advance } = data;
-  const submit = () => {
+  const submit = async () => {
     if (busy) return;
     setBusy(true);
-    const r = run('payment.confirm', { paymentId }, `Перевод ${fmt.money(p.amount)} подтверждён по выписке`);
+    const r = await run('payment.confirm', { paymentId }, `Перевод ${fmt.money(p.amount)} подтверждён по выписке`);
     setBusy(false);
     if (!r.ok) return setError(r.error);
     onClose();
@@ -839,12 +839,12 @@ export function CourierHandInModal({ courierId, onClose }: { courierId: ID; onCl
   const c = counted === '' ? 0 : counted;
   const shortage = sum - c;
   const name = data.courier?.name ?? 'Курьер';
-  const submit = () => {
+  const submit = async () => {
     if (busy) return;
     if (c > sum) return setError(`Пересчитано больше, чем курьер получил по доставкам (${fmt.money(sum)}). Проверьте сумму`);
     if (shortage > 0 && !comment.trim()) return setError('Недостача: напишите, что сказал курьер');
     setBusy(true);
-    const r = run(
+    const r = await run(
       'courier.handIn',
       { courierId, counted: c, comment: comment.trim() || undefined },
       // подробности — сумма и недостача — добавит сама операция

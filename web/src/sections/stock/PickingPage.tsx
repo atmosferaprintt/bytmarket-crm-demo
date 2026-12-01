@@ -1,3 +1,4 @@
+import { PickingScanModal } from './PickingScanModal';
 /* Склад → Сборка: очередь подтверждённых заказов, лист сборки, «Начать сборку → Собрано», выдача самовывозом. */
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -29,7 +30,7 @@ import {
   type FilterDef,
 } from '../../ui';
 import { pickQueue, stockTabCounts, type PickItem } from './picking';
-import { HandOverModal, UnpickedModal, Waybill, restSum } from './PickingModals';
+import { HandOverModal, Waybill, restSum } from './PickingModals';
 import { act } from './act';
 import { usePrint } from './print';
 import { ProductPhoto } from '../../shell/ProductPhoto';
@@ -220,16 +221,8 @@ export default function PickingPage() {
     },
   ];
 
-  const run = (type: string, payload: unknown, ok: string) => {
-    const r = act(type, payload, me.id);
-    if (!r.ok) return toast(r.error, 'error');
-    toast(r.info ? `${ok}. ${r.info}` : ok);
-  };
-
-  const markPicked = (x: PickItem) => run('order.pick', { orderId: x.o.id, stage: 'picked' }, `Заказ № ${x.o.number} собран`);
-
-  const doHandOver = (x: PickItem, print: boolean): string | null => {
-    const r = act('order.ship', { orderId: x.o.id }, me.id);
+  const doHandOver = async (x: PickItem, print: boolean): Promise<string | null> => {
+    const r = await act('order.ship', { orderId: x.o.id }, me.id);
     if (!r.ok) return r.error;
     const at = nowDemo();
     setHanded({ x, at, info: r.info ?? '' });
@@ -258,20 +251,11 @@ export default function PickingPage() {
       // собранный заказ — все галочки стоят; при сборке отмечает кладовщик; до начала — пусто
       const picked = x.o.pick === 'picked';
       // отметки хранятся в заказе (order.pickChecked): ушёл на другой экран и вернулся — прогресс на месте
-      const checkedIds = new Set(x.o.pickChecked ?? []);
-      const isChecked = (pid: string) => picked || checkedIds.has(pid);
-      const doneCount = picked ? x.lines.length : x.lines.filter((l) => checkedIds.has(l.line.productId)).length;
-      const allDone = doneCount >= x.lines.length;
+      const counts = new Map<string, number>();
+      for (const scan of x.o.pickScans ?? []) if (!scan.voided) counts.set(scan.productId, (counts.get(scan.productId) ?? 0) + scan.qty - (scan.consumed ?? 0));
+      const isChecked = (pid: string) => (counts.get(pid) ?? 0) === x.lines.filter(l => l.line.productId === pid).reduce((n,l) => n+l.rest,0);
+      const doneCount = x.lines.filter(l => isChecked(l.line.productId)).length;
       const courier = x.delivery?.courierId ? ix.employees.get(x.delivery.courierId)?.name ?? null : null;
-      const toggle = (pid: string) => {
-        const next = new Set(checkedIds);
-        if (next.has(pid)) next.delete(pid);
-        else next.add(pid);
-        const starting = x.o.pick === 'none' && next.size > 0;
-        const r = act('order.pickProgress', { orderId: x.o.id, checked: [...next] }, me.id);
-        if (!r.ok) return toast(r.error, 'error');
-        if (starting) toast(`Сборка заказа № ${x.o.number} начата`);
-      };
       return (
         <Card
           className="stock-pick-side"
@@ -294,18 +278,19 @@ export default function PickingPage() {
             canWork ? (
               <div className="stock-pick-actions" style={{ width: '100%' }}>
                 {x.o.pick === 'none' ? (
-                  <Button variant="primary" icon={<Play />} onClick={() => run('order.pick', { orderId: x.o.id, stage: 'picking' }, `Сборка заказа № ${x.o.number} начата`)} data-hint="stock.pick-start">
+                  <Button variant="primary" icon={<Play />} onClick={() => setAskPicked(x)} data-hint="stock.pick-start">
                     Начать сборку
                   </Button>
                 ) : x.o.pick === 'picking' ? (
-                  <Button variant="primary" icon={<PackageCheck />} onClick={() => (allDone ? markPicked(x) : setAskPicked(x))} data-hint="stock.pick-done">
-                    Собрано
+                  <Button variant="primary" icon={<PackageCheck />} onClick={() => setAskPicked(x)} data-hint="stock.pick-done">
+                    Сверить по накладной
                   </Button>
                 ) : x.o.fulfillment === 'pickup' ? (
                   <Button variant="primary" icon={<PackageCheck />} onClick={() => setHandOver(x)} data-hint="stock.pick-handover">
                     Выдать самовывозом
                   </Button>
                 ) : null}
+                {picked ? <Button onClick={() => setAskPicked(x)}>Проверить сканирования</Button> : null}
                 <Button icon={<Printer />} onClick={() => printer.print(<PickSheet x={x} today={today} client={clientName(x)} />)} data-hint="stock.pick-sheet">
                   Лист сборки
                 </Button>
@@ -347,7 +332,7 @@ export default function PickingPage() {
               const locked = picked || !canWork;
               return (
                 <label key={i} className={cx('stock-pick-line', isDone && !picked && 'is-done', locked && 'is-locked')} data-hint={locked ? undefined : 'stock.pick-check'}>
-                  <input type="checkbox" checked={isDone} disabled={locked} onChange={() => toggle(l.line.productId)} aria-label="Отобрано" />
+                  <input type="checkbox" checked={isDone} disabled readOnly aria-label="Отобрано" />
                   <ProductPhoto product={l.p} size={40} />
                   <span style={{ minWidth: 0 }}>
                     <span className="stock-pick-name">{l.p.name}</span>
@@ -432,17 +417,7 @@ export default function PickingPage() {
           {side}
         </div>
       )}
-      {askPicked ? (
-        <UnpickedModal
-          x={askPicked}
-          onClose={() => setAskPicked(null)}
-          onConfirm={() => {
-            const x = askPicked;
-            setAskPicked(null);
-            markPicked(x);
-          }}
-        />
-      ) : null}
+      {askPicked ? <PickingScanModal orderId={askPicked.o.id} onClose={() => setAskPicked(null)} /> : null}
       {handOver ? <HandOverModal x={handOver} onClose={() => setHandOver(null)} onDone={(print) => doHandOver(handOver, print)} /> : null}
       {printer.element}
     </>

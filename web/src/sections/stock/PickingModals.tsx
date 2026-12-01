@@ -54,7 +54,7 @@ export function restSum(x: PickItem): number {
   return x.lines.reduce((s, l) => s + l.rest * l.line.price, 0);
 }
 
-export function HandOverModal({ x, onDone, onClose }: { x: PickItem; onDone: (print: boolean) => string | null; onClose: () => void }) {
+export function HandOverModal({ x, onDone, onClose }: { x: PickItem; onDone: (print: boolean) => Promise<string | null>; onClose: () => void }) {
   const db = useDB();
   const today = db.meta.today;
   const [print, setPrint] = useState(true);
@@ -84,7 +84,7 @@ export function HandOverModal({ x, onDone, onClose }: { x: PickItem; onDone: (pr
           <Button variant="ghost" onClick={onClose}>
             Отмена
           </Button>
-          <Button variant="primary" icon={<PackageCheck />} onClick={() => setError(onDone(print))} data-hint="stock.handover-go">
+          <Button variant="primary" icon={<PackageCheck />} onClick={async () => setError(await onDone(print))} data-hint="stock.handover-go">
             Выдать клиенту
           </Button>
         </>

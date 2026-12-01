@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Download, FileUp, Pencil, Trash2, Wand2 } from 'lucide-react';
 import { Button, Card, Checkbox, Chip, DataTable, MoreMenu, Notice, Segmented, Select, StatusChip, Textarea, fmt, toast, type Column, type FilterDef, type Tone } from '../../../ui';
-import { dispatch, getDB, nowDemo, useDB, useDBVersion } from '../../../data/store';
+import { dispatchAsync as dispatch, getDB, nowDemo, useDB, useDBVersion } from '../../../data/store';
 import type { ID } from '../../../data/types';
 import { useSession } from '../../../roles/session';
 import { EntityLink } from '../../../shell/entities';
@@ -117,7 +117,7 @@ export function ProductImport() {
     toast(`Файл «${f.name}» прочитан`, 'info');
   };
 
-  const runImport = () => {
+  const runImport = async () => {
     if (!ready) return;
     // ещё раз на свежей базе — «всё или ничего»
     const again = dryRun(getDB(), plan, me.id, nowDemo());
@@ -129,7 +129,7 @@ export function ProductImport() {
     const created: ID[] = [];
     const updated: ID[] = [];
     for (const { line, op } of plan) {
-      const r = (dispatch as unknown as LooseDispatch)(op.type, op.payload, me.id);
+      const r = await (dispatch as unknown as LooseDispatch)(op.type, op.payload, me.id);
       if (!r.ok) {
         setResult({ created, updated, same: counts.same, failed: `Строка ${line}: ${r.error}` });
         return;

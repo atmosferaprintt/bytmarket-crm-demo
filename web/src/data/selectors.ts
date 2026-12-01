@@ -199,6 +199,7 @@ export function priceFor(db: DB, productId: ID, opts: { priceType: PriceType; da
 interface PayIdx {
   orderPaid: Map<ID, number>; // проведённые поступления минус возвраты денег
   orderPending: Map<ID, number>;
+  clientPending: Map<ID, number>; // весь ожидающий платёж, включая нераспределённый остаток
   purchasePaid: Map<ID, number>;
   clientUnallocated: Map<ID, number>; // аванс: не распределённый остаток проведённых платежей
   supplierUnallocated: Map<ID, number>;
@@ -213,12 +214,14 @@ function payIdx(db: DB): PayIdx {
     const x: PayIdx = {
       orderPaid: new Map(),
       orderPending: new Map(),
+      clientPending: new Map(),
       purchasePaid: new Map(),
       clientUnallocated: new Map(),
       supplierUnallocated: new Map(),
     };
     for (const p of db.payments) {
       if (p.kind === 'client') {
+        if (p.status === 'pending' && p.clientId) add(x.clientPending, p.clientId, p.amount);
         let allocated = 0;
         for (const a of p.allocations) {
           if (!a.orderId) continue;
@@ -372,7 +375,6 @@ export function clientBalances(db: DB): Map<ID, ClientBalance> {
       const op = orderPayment(db, o);
       b.debt += op.debt;
       b.advance += op.advance;
-      b.pending += op.pending;
       if (op.overdueDays > 0) {
         b.overdue += op.debt;
         if (op.overdueDays > b.maxOverdueDays) b.maxOverdueDays = op.overdueDays;
@@ -392,6 +394,7 @@ export function clientBalances(db: DB): Map<ID, ClientBalance> {
       if (!b.lastOrderAt || r.at > b.lastOrderAt) b.lastOrderAt = r.at;
     }
     const pi = payIdx(db);
+    for (const [cid, v] of pi.clientPending) bal(cid).pending = v;
     for (const [cid, v] of pi.clientUnallocated) bal(cid).advance += v;
     for (const [cid, b] of m) {
       b.advance = Math.max(0, b.advance);

@@ -1,0 +1,14 @@
+.order-doc-actions { display:flex; flex-wrap:wrap; gap:10px; padding-bottom:16px; }
+.order-doc-scroll { overflow-x:auto; margin-top:16px; background:#e9edf2; padding:16px; border-radius:12px; }
+.order-doc-paper { background:white; color:#111; font-family:Georgia,'Times New Roman',serif; min-width:620px; padding:32px; line-height:1.4; font-size:14px; }
+.order-doc-paper h2 { font-size:21px; border-bottom:2px solid #111; padding-bottom:8px; margin:24px 0 16px; }
+.order-doc-paper table { width:100%; border-collapse:collapse; }
+.order-doc-paper th,.order-doc-paper td { border:1px solid #777; padding:7px; text-align:left; vertical-align:top; }
+.order-doc-paper small { display:block; font-size:12px; margin-top:4px; }
+.order-doc-paper td:last-child { white-space:nowrap; }
+.order-doc-bank td:first-child { width:50%; }
+.order-doc-total { text-align:right; font-size:17px; }
+.order-doc-sign { margin-top:35px; }
+@media(max-width:600px){.order-doc-scroll{padding:8px;}.order-doc-paper{padding:20px;}.order-doc-actions .btn{flex:1;}}
+.order-doc-footer {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;width:100%;}
+@media(max-width:600px){.order-doc-footer .btn{flex:1 1 auto;min-height:44px;}}

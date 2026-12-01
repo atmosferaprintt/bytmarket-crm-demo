@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ID, TaskKind, TaskLink } from '../data/types';
-import { dispatch, useDB } from '../data/store';
+import { dispatchAsync as dispatch, useDB } from '../data/store';
 import { useSession } from '../roles/session';
 import { Button, Field, Input, Modal, Select, Segmented, toast } from '../ui';
 
@@ -32,12 +32,12 @@ export function TaskModal({
   const [priority, setPriority] = useState<'normal' | 'high'>('normal');
   const [error, setError] = useState<string | null>(null);
 
-  const submit = () => {
+  const submit = async () => {
     if (!title.trim()) {
       setError('Напишите, что нужно сделать');
       return;
     }
-    const r = dispatch('task.create', { title: title.trim(), assigneeId: who, due, dueTime: dueTime || null, priority, link: link ?? null, ...(kind ? { kind } : {}) }, me.id);
+    const r = await dispatch('task.create', { title: title.trim(), assigneeId: who, due, dueTime: dueTime || null, priority, link: link ?? null, ...(kind ? { kind } : {}) }, me.id);
     if (!r.ok) {
       setError(r.error);
       return;

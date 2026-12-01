@@ -101,7 +101,7 @@ export function simulate(input: SimInput): SimStats {
   const run = (type: OpType, payload: unknown, actorId: ID, at: ISODateTime): OpResult | null => {
     try {
       lastErr = '';
-      return applyOp(db, type, payload, { actorId, at });
+      return applyOp(db, type, payload, { actorId, at, legacyReplay: true });
     } catch (e) {
       if (e instanceof OpError) {
         lastErr = e.message;

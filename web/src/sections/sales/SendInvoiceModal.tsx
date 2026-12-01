@@ -3,7 +3,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { FileSpreadsheet, FileText, MessageCircle, Send } from 'lucide-react';
 import type { ChatFile, ChatPurpose, ID, Order } from '../../data/types';
-import { dispatch, useDB } from '../../data/store';
+import { isServerMode } from '../../data/remote';
+import { dispatchAsync as dispatch, useDB } from '../../data/store';
 import { indexes, orderPayment } from './data';
 import { useSession } from '../../roles/session';
 import { Button, Chip, Field, Modal, Notice, StatList, StatRow, Textarea, fmt, toast } from '../../ui';
@@ -48,10 +49,11 @@ export function SendWhatsAppModal({ clientId, title, initialText, file, orderId,
   const [text, setText] = useState(initialText);
   const [error, setError] = useState<string | null>(null);
   const phone = contact?.phone ?? client?.phone ?? '';
-  const blocked = !wa.connected ? 'WhatsApp не подключён — включите его в настройках, раздел «Подключения».' : !phone ? 'У клиента нет телефона — добавьте его в карточке клиента.' : null;
+  const blocked = isServerMode ? 'Отправка недоступна: интеграция WhatsApp ещё не подключена.' : !wa.connected ? 'WhatsApp не подключён — включите его в настройках, раздел «Подключения».' : !phone ? 'У клиента нет телефона — добавьте его в карточке клиента.' : null;
 
-  const send = () => {
-    const r = dispatch('chat.send', { clientId, text, orderId: orderId ?? null, ...(file ? { file } : {}), ...(purpose ? { purpose } : {}) }, me.id);
+  const send = async () => {
+    if (blocked) return setError(blocked);
+    const r = await dispatch('chat.send', { clientId, text, orderId: orderId ?? null, ...(file ? { file } : {}), ...(purpose ? { purpose } : {}) }, me.id);
     if (!r.ok) {
       setError(fixNo(r.error));
       return;

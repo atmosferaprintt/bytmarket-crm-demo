@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { MapPin, Plus, Trash2, UserRound } from 'lucide-react';
 import type { Client, ClientContact, ClientKind, ClientPoint, ClientSegment, ID, PriceType } from '../../data/types';
 import { CLIENT_KIND_NAMES, CLIENT_SEGMENT_NAMES } from '../../data/types';
-import { dispatch, useDB } from '../../data/store';
+import { dispatchAsync as dispatch, useDB } from '../../data/store';
 import { useSession } from '../../roles/session';
 import { Button, Field, Input, Modal, MoneyInput, Notice, Segmented, Select, Textarea, toast } from '../../ui';
 import { DISTRICTS } from './lib';
@@ -57,7 +57,7 @@ export function ClientFormModal({ client, onClose, onSaved }: { client?: Client;
   };
   const [minOrder, setMinOrder] = useState<number | ''>(client?.minOrder ?? 0);
   const [every, setEvery] = useState(client?.orderEveryDays ? String(client.orderEveryDays) : '');
-  const [ownerId, setOwnerId] = useState<string>(client ? client.ownerId ?? '' : role === 'manager' || role === 'rep' ? me.id : '');
+  const [ownerId, setOwnerId] = useState<string>(client ? client.ownerId ?? '' : role === 'owner' || role === 'manager' || role === 'rep' ? me.id : '');
   const [note, setNote] = useState(client?.note ?? '');
   const [points, setPoints] = useState<PointDraft[]>(() =>
     client?.points.length
@@ -76,8 +76,8 @@ export function ClientFormModal({ client, onClose, onSaved }: { client?: Client;
   const owners = useMemo(
     () =>
       db.employees
-        .filter((e) => e.active && e.roles.some((r) => r === 'manager' || r === 'rep'))
-        .map((e) => ({ value: e.id, label: `${e.name} · ${e.roles.includes('manager') ? 'менеджер' : 'представитель'}` })),
+        .filter((e) => e.active && e.roles.some((r) => r === 'owner' || r === 'manager' || r === 'rep'))
+        .map((e) => ({ value: e.id, label: `${e.name} · ${e.roles.includes('owner') ? 'владелец' : e.roles.includes('manager') ? 'менеджер' : 'представитель'}` })),
     [db],
   );
   const ownerLocked = role === 'rep';
@@ -91,7 +91,7 @@ export function ClientFormModal({ client, onClose, onSaved }: { client?: Client;
   const setPoint = (key: string, patch: Partial<PointDraft>) => setPoints((a) => a.map((p) => (p.key === key ? { ...p, ...patch } : p)));
   const setContact = (key: string, patch: Partial<ContactDraft>) => setContacts((a) => a.map((c) => (c.key === key ? { ...c, ...patch } : c)));
 
-  const submit = () => {
+  const submit = async () => {
     setError(null);
     if (!name.trim()) {
       setNameError(true);
@@ -155,7 +155,7 @@ export function ClientFormModal({ client, onClose, onSaved }: { client?: Client;
     };
 
     if (!client) {
-      const r = dispatch('client.create', fields as unknown as Partial<Client>, me.id);
+      const r = await dispatch('client.create', fields as unknown as Partial<Client>, me.id);
       if (!r.ok) {
         if (/ИНН/.test(r.error)) setInnError(r.error);
         else setError(r.error);
@@ -182,7 +182,7 @@ export function ClientFormModal({ client, onClose, onSaved }: { client?: Client;
       onClose();
       return;
     }
-    const r = dispatch('client.update', { clientId: client.id, patch: patch as Partial<Client> }, me.id);
+    const r = await dispatch('client.update', { clientId: client.id, patch: patch as Partial<Client> }, me.id);
     if (!r.ok) {
       if (/ИНН/.test(r.error)) setInnError(r.error);
       else setError(r.error);

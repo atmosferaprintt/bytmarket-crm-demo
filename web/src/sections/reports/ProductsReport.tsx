@@ -1,6 +1,7 @@
+import { aggregateCostLabel, costDataLabel } from '../overview/costDisplay';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Card, Chip, DataTable, Segmented, Select, StatusChip, STOCK_LEVEL, fmt, type Column } from '../../ui';
+import { Card, Chip, Notice, DataTable, Segmented, Select, StatusChip, STOCK_LEVEL, fmt, type Column } from '../../ui';
 import { useOpenEntity } from '../../shell/entities';
 import { useDB, useDBVersion } from '../../data/store';
 import { useSession } from '../../roles/session';
@@ -54,6 +55,8 @@ export default function ProductsReport() {
   const margin = total.knownRevenue > 0 ? (total.profit / total.knownRevenue) * 100 : 0;
   const prevMargin = prevTotal && prevTotal.knownRevenue > 0 ? (prevTotal.profit / prevTotal.knownRevenue) * 100 : null;
   const share = total.lines ? total.knownLines / total.lines : 1;
+  const costLabel = costDataLabel(share);
+  const comparableCost = !costLabel && (!prevTotal || !aggregateCostLabel([prevTotal]));
   const days = periodDays(range.from, range.to);
   // расходы за период из журнала денег — та же формула, что на обзоре: «Прибыль после расходов» = валовая − расходы
   const expenses = useMemo(() => expensesFor(db, range.from, range.to), [db, version, range.from, range.to]);
@@ -84,7 +87,7 @@ export default function ProductsReport() {
     },
     { key: 'qty', header: 'Продано, шт', align: 'right', render: (r) => fmt.num(r.agg.qty), sort: (r) => r.agg.qty, total: (rs) => fmt.num(sum(rs, (r) => r.agg.qty)) },
     { key: 'revenue', header: 'Выручка', align: 'right', render: (r) => fmt.money(r.agg.revenue), sort: (r) => r.agg.revenue, total: (rs) => fmt.money(sum(rs, (r) => r.agg.revenue)) },
-    { key: 'profit', header: 'Валовая прибыль', align: 'right', hidden: !seeProfit, render: (r) => (r.agg.knownRevenue ? fmt.money(r.agg.profit) : <span className="faint">нет данных</span>), sort: (r) => r.agg.profit, total: (rs) => fmt.money(sum(rs, (r) => r.agg.profit)) },
+    { key: 'profit', header: 'Валовая прибыль', align: 'right', hidden: !seeProfit, render: (r) => (aggregateCostLabel([r.agg]) ?? fmt.money(r.agg.profit)), sort: (r) => r.agg.profit, total: (rs) => aggregateCostLabel(rs.map(r => r.agg)) ?? fmt.money(sum(rs, (r) => r.agg.profit)) },
     {
       key: 'margin',
       header: 'Маржа',
@@ -92,7 +95,7 @@ export default function ProductsReport() {
       hidden: !seeProfit,
       render: (r) => <MarginText margin={r.margin} share={r.agg.lines ? r.agg.knownLines / r.agg.lines : 1} />,
       sort: (r) => r.margin,
-      csv: (r) => (r.margin === null ? '' : Math.round(r.margin * 10) / 10),
+      csv: (r) => aggregateCostLabel([r.agg]) ?? (r.margin === null ? '' : Math.round(r.margin * 10) / 10),
     },
     { key: 'share', header: 'Доля', align: 'right', render: (r) => fmt.pct(r.share * 100), sort: (r) => r.share, csv: (r) => Math.round(r.share * 1000) / 10 },
     { key: 'delta', header: 'К прошлому', align: 'right', hidden: !cmp, render: (r) => (r.prevRevenue >= 1000 ? <DeltaText cur={r.agg.revenue} prev={r.prevRevenue} /> : <span className="faint" title="В прошлом периоде продаж почти не было">—</span>), sort: (r) => (r.prevRevenue >= 1000 ? change(r.agg.revenue, r.prevRevenue) : null), csv: (r) => (r.prevRevenue >= 1000 ? change(r.agg.revenue, r.prevRevenue)?.toFixed(1) ?? '' : '') },
@@ -118,8 +121,8 @@ export default function ProductsReport() {
       csv: (g) => Math.round(g.share * 1000) / 10,
       width: 150,
     },
-    { key: 'profit', header: 'Валовая прибыль', align: 'right', hidden: !seeProfit, render: (g) => fmt.money(g.agg.profit), sort: (g) => g.agg.profit, total: (gs) => fmt.money(sum(gs, (g) => g.agg.profit)) },
-    { key: 'margin', header: 'Маржа', align: 'right', hidden: !seeProfit, render: (g) => <MarginText margin={g.margin} share={g.agg.lines ? g.agg.knownLines / g.agg.lines : 1} />, sort: (g) => g.margin, csv: (g) => (g.margin === null ? '' : g.margin.toFixed(1)) },
+    { key: 'profit', header: 'Валовая прибыль', align: 'right', hidden: !seeProfit, render: (g) => aggregateCostLabel([g.agg]) ?? fmt.money(g.agg.profit), sort: (g) => g.agg.profit, total: (gs) => aggregateCostLabel(gs.map(g => g.agg)) ?? fmt.money(sum(gs, (g) => g.agg.profit)) },
+    { key: 'margin', header: 'Маржа', align: 'right', hidden: !seeProfit, render: (g) => <MarginText margin={g.margin} share={g.agg.lines ? g.agg.knownLines / g.agg.lines : 1} />, sort: (g) => g.margin, csv: (g) => aggregateCostLabel([g.agg]) ?? (g.margin === null ? '' : g.margin.toFixed(1)) },
     { key: 'returns', header: 'Возвраты', align: 'right', render: (g) => (g.agg.returns ? fmt.money(g.agg.returns) : '—'), sort: (g) => g.agg.returns, total: (gs) => fmt.money(sum(gs, (g) => g.agg.returns)) },
     { key: 'delta', header: 'К прошлому', align: 'right', hidden: !cmp, render: (g) => <DeltaText cur={g.agg.revenue} prev={g.prevRevenue || null} />, sort: (g) => change(g.agg.revenue, g.prevRevenue || null) },
   ];
@@ -138,14 +141,15 @@ export default function ProductsReport() {
   return (
     <>
       <ReportTop />
+      {seeProfit && costLabel ? <Notice tone="warn">Себестоимость указана не для всех проданных товаров. Прибыль, маржа и результат после расходов не определены. Выручка показана полностью.</Notice> : null}
       <div className="rp-kpis">
         <KpiTile label="Выручка" value={fmt.money(total.revenue)} d={deltaOf(total.revenue, prevTotal?.revenue ?? null)} />
         {seeProfit ? (
           <KpiTile
             label="Валовая прибыль"
             hint="reports.products.profit"
-            value={fmt.money(total.profit)}
-            d={deltaOf(total.profit, prevTotal?.profit ?? null)}
+            value={costLabel ?? fmt.money(total.profit)}
+            d={comparableCost ? deltaOf(total.profit, prevTotal?.profit ?? null) : null}
             title={`Расходы — из журнала денег за ${label}${expenses.byCategory.length ? ': ' + expenses.byCategory.slice(0, 4).map((x) => `${x.category.toLowerCase()} ${fmt.money(x.amount)}`).join(', ') : ''}`}
             extra={
               <div className="rp-kpi-lines">
@@ -153,7 +157,7 @@ export default function ProductsReport() {
                   Расходы <b>{fmt.money(expenses.total)}</b>
                 </div>
                 <div className="rp-kpi-line">
-                  После расходов <b className={net < 0 ? 'c-bad' : undefined}>{fmt.money(net)}</b>
+                  После учтённых расходов <b className={net < 0 ? 'c-bad' : undefined}>{costLabel ?? fmt.money(net)}</b>
                 </div>
               </div>
             }
@@ -162,8 +166,8 @@ export default function ProductsReport() {
         {seeProfit ? (
           <KpiTile
             label={<span title={share < 0.999 ? `Неполные данные: себестоимость известна по ${Math.round(share * 100)} % строк` : undefined}>Маржа</span>}
-            value={fmt.pct(margin)}
-            d={ppDelta(margin, prevMargin)}
+            value={costLabel ?? fmt.pct(margin)}
+            d={comparableCost ? ppDelta(margin, prevMargin) : null}
           />
         ) : null}
         <KpiTile label="Продано, шт" value={fmt.num(total.qty)} d={deltaOf(total.qty, prevTotal?.qty ?? null)} />
@@ -194,7 +198,7 @@ export default function ProductsReport() {
               options={[
                 { value: 'revenue', label: 'По выручке' },
                 { value: 'qty', label: 'По количеству' },
-                ...(seeProfit ? [{ value: 'profit' as Metric, label: 'По прибыли' }] : []),
+                ...(seeProfit && !costLabel ? [{ value: 'profit' as Metric, label: 'По прибыли' }] : []),
               ]}
             />
             <Select
@@ -254,7 +258,7 @@ export default function ProductsReport() {
           ['Выручка', 'Розница — по чекам кассы в день продажи. Опт — по отгрузке со склада в день отгрузки, а не по дате заказа. Цена — итоговая, после акции и ручной скидки.'],
           ['Возвраты', 'Возврат по чеку и возврат по заказу вычитаются из выручки, штук и прибыли в день возврата. Поэтому у товара продажи могут быть меньше нуля.'],
           ['Валовая прибыль', 'Цена продажи минус себестоимость на момент продажи, по каждой строке.'],
-          ['Прибыль после расходов', 'Валовая прибыль минус расходы за период из журнала денег: аренда, зарплата, топливо, связь, ремонт, недостачи — по дате записи расхода. Так же считает обзор владельца. Налоги и закупки товара сюда не входят: товар уже учтён в себестоимости.'],
+          ['Прибыль после расходов', 'Валовая прибыль минус внесённые расходы за период из журнала денег. Не является расчётом чистой прибыли: не учитывает невнесённые расходы и налоги. Учтены: аренда, зарплата, топливо, связь, ремонт, недостачи — по дате записи расхода. Так же считает обзор владельца. Налоги и закупки товара сюда не входят: товар уже учтён в себестоимости.'],
           ['Неполные данные', `Если себестоимость товара неизвестна, строка входит в выручку, но не в прибыль и маржу. Без себестоимости — ${fmt.count(noCost.active, 'товар', 'товара', 'товаров')} в продаже${noCost.inactive ? ` и ${fmt.count(noCost.inactive, 'снятый', 'снятых', 'снятых')} с продажи` : ''}; за период себестоимость известна по ${Math.round(share * 100)} % строк. Такие места помечены значком.`],
           ['Маржа', 'Валовая прибыль ÷ выручка строк с известной себестоимостью. Наценка в списке «Низкая маржа» — к себестоимости.'],
           ['Без движения', `Товар есть на остатке, а продаж и отгрузок не было ${DEAD_DAYS} дней и больше — тот же порог во всех разделах. Если товара не было в наличии, отсутствие продаж не считаем низким спросом — такие дни показаны отдельно.`],
@@ -277,7 +281,7 @@ export default function ProductsReport() {
               at: r.lastSale ?? '',
               kind: 'Товар',
               title: r.p.name,
-              sub: `${fmt.num(r.agg.qty)} шт${seeProfit && r.margin !== null ? ` · маржа ${fmt.pct(r.margin)}` : ''}`,
+              sub: `${fmt.num(r.agg.qty)} шт${seeProfit && !aggregateCostLabel([r.agg]) && r.margin !== null ? ` · маржа ${fmt.pct(r.margin)}` : ''}`,
               amount: r.agg.revenue,
               entity: { type: 'product' as const, id: r.p.id },
             }))}
@@ -365,7 +369,7 @@ function TurnoverList({ rows, dead, label }: { rows: ProductRow[]; dead: boolean
 function LowMarginList({ rows, minMarkup, label }: { rows: ProductRow[]; minMarkup: number; label: string }) {
   const open = useOpenEntity();
   const data = rows
-    .filter((r) => r.agg.soldQty > 0 && r.p.cost !== null && r.agg.knownRevenue > 0)
+    .filter((r) => r.agg.soldQty > 0 && !aggregateCostLabel([r.agg]) && r.p.cost !== null && r.agg.knownRevenue > 0)
     .map((r) => {
       const avgPrice = r.agg.revenue / Math.max(1, r.agg.qty);
       const markup = r.p.cost ? ((avgPrice - r.p.cost) / r.p.cost) * 100 : null;

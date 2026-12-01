@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import type { ID, LocationKey, Product } from '../../data/types';
-import { useDB, useDBVersion } from '../../data/store';
+import { getDB, useDB, useDBVersion } from '../../data/store';
 import { purchaseSuggestion } from '../../data/ops';
 import { indexes, stockIndex } from '../../data/selectors';
 import { get } from '../../data/idx';
@@ -87,12 +87,12 @@ export function NewPurchaseModal({ supplierId, lines: preset, onClose }: { suppl
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const filter = useMemo(() => (p: Product) => p.supplierIds.includes(sid), [sid, version]);
 
-  const submit = () => {
+  const submit = async () => {
     setError(null);
     if (!supplier) return setError('Выберите поставщика');
     if (!lines.length) return setError('Добавьте товары в закупку');
     if (lines.some((l) => !l.price)) return setError('Укажите закупочную цену в каждой строке');
-    const r = act(
+    const r = await act(
       'purchase.create',
       {
         supplierId: sid,
@@ -105,9 +105,9 @@ export function NewPurchaseModal({ supplierId, lines: preset, onClose }: { suppl
     );
     if (!r.ok) return setError(r.error);
     const id = r.id!;
-    let msg = `Закупка № ${get(db, 'purchases', id)?.number ?? ''} создана`;
+    let msg = `Закупка № ${get(getDB(), 'purchases', id)?.number ?? ''} создана`;
     if (approve) {
-      const a = act('purchase.approve', { purchaseId: id, expectedAt: expected }, me.id);
+      const a = await act('purchase.approve', { purchaseId: id, expectedAt: expected }, me.id);
       if (!a.ok) {
         toast(`${msg}, но не подтверждена: ${a.error}`, 'error');
         onClose();

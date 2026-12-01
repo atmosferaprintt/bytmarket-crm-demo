@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '../../shell/PageHeader';
-import { Button, Card, Chip, Field, Input, MoneyInput, fmt, toast } from '../../ui';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { Button, Card, Chip, Field, Input, MoneyInput, Notice, fmt, toast } from '../../ui';
+import { isServerMode } from '../../data/remote';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import type { RoleKey, Settings } from '../../data/types';
 import { isInn } from '../../data/codes';
 import { ROLES, ROLE_ORDER } from '../../roles/roles';
@@ -22,7 +23,7 @@ interface Form {
 
 function toForm(s: Settings): Form {
   return {
-    company: { ...s.company },
+    company: { ...s.company, bik: s.company.bik ?? '', correspondentAccount: s.company.correspondentAccount ?? '', kpp: s.company.kpp ?? '' },
     limits: Object.fromEntries(ROLE_ORDER.map((r) => [r, String(s.discountLimits[r] ?? 0)])) as Record<RoleKey, string>,
     minMarginPct: String(s.minMarginPct),
     defaultDeferDays: String(s.defaultDeferDays),
@@ -35,10 +36,13 @@ const COMPANY_FIELDS: { key: keyof Company; label: string; wide?: boolean; place
   { key: 'name', label: 'Название магазина' },
   { key: 'legalName', label: 'Юрлицо', placeholder: 'ООО «…» или ИП …' },
   { key: 'inn', label: 'ИНН', placeholder: '10 или 12 цифр' },
+  { key: 'kpp', label: 'КПП (необязательно)' },
   { key: 'phone', label: 'Телефон' },
   { key: 'address', label: 'Адрес', wide: true },
-  { key: 'bank', label: 'Банк', wide: true, placeholder: 'Название банка и БИК' },
+  { key: 'bank', label: 'Банк', wide: true, placeholder: 'Название банка' },
+  { key: 'bik', label: 'БИК', placeholder: '9 цифр' },
   { key: 'account', label: 'Расчётный счёт', placeholder: '20 цифр' },
+  { key: 'correspondentAccount', label: 'Корреспондентский счёт', placeholder: '20 цифр' },
 ];
 
 const int = (s: string): number | null => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : null);
@@ -50,6 +54,10 @@ function validate(f: Form): Record<string, string> {
   if (inn && !isInn(inn)) e.inn = 'ИНН не сходится: проверьте цифры';
   const acc = f.company.account.replace(/\s/g, '');
   if (acc && !/^\d{20}$/.test(acc)) e.account = 'Расчётный счёт — 20 цифр';
+  const bik = (f.company.bik ?? '').replace(/\s/g, '');
+  if (bik && !/^\d{9}$/.test(bik)) e.bik = 'БИК - 9 цифр';
+  const corr = (f.company.correspondentAccount ?? '').replace(/\s/g, '');
+  if (corr && !/^\d{1,20}$/.test(corr)) e.correspondentAccount = 'Корреспондентский счёт - только цифры, не более 20';
   for (const r of ROLE_ORDER) {
     const v = int(f.limits[r]);
     if (v === null || v > 100) e['limit-' + r] = 'От 0 до 100 %';
@@ -65,7 +73,7 @@ function validate(f: Form): Record<string, string> {
 
 function toPatch(f: Form) {
   return {
-    company: Object.fromEntries(Object.entries(f.company).map(([k, v]) => [k, k === 'account' ? v.replace(/\s/g, '') : v.trim()])) as Company,
+    company: Object.fromEntries(Object.entries(f.company).map(([k, v]) => [k, ['account', 'bik', 'correspondentAccount'].includes(k) ? (v ?? '').replace(/\s/g, '') : (v ?? '').trim()])) as Company,
     discountLimits: Object.fromEntries(ROLE_ORDER.map((r) => [r, int(f.limits[r]) ?? 0])) as Record<RoleKey, number>,
     minMarginPct: int(f.minMarginPct) ?? 0,
     defaultDeferDays: int(f.defaultDeferDays) ?? 0,
@@ -75,8 +83,8 @@ function toPatch(f: Form) {
 }
 
 function samePatch(a: ReturnType<typeof toPatch>, s: Settings): boolean {
-  const keys = Object.keys(s.company) as (keyof Company)[];
-  if (keys.some((k) => a.company[k] !== s.company[k])) return false;
+  const keys = COMPANY_FIELDS.map(f => f.key);
+  if (keys.some((k) => (a.company[k] ?? '') !== (s.company[k] ?? ''))) return false;
   if (ROLE_ORDER.some((r) => a.discountLimits[r] !== (s.discountLimits[r] ?? 0))) return false;
   return a.minMarginPct === s.minMarginPct && a.defaultDeferDays === s.defaultDeferDays && a.deliveryFee === s.deliveryFee && a.freeDeliveryFrom === s.freeDeliveryFrom;
 }
@@ -151,13 +159,13 @@ export function CompanyPage() {
     return { number: maxNo + 1, buyer };
   }, [db, version]);
 
-  const save = () => {
+  const save = async () => {
     if (hasErrors) {
       setShowErrors(true);
       toast('Проверьте поля, отмеченные красным', 'error');
       return;
     }
-    const r = dispatch('settings.update', { patch }, me.id);
+    const r = await dispatch('settings.update', { patch }, me.id);
     if (!r.ok) {
       toast(r.error, 'error');
       return;
@@ -165,10 +173,13 @@ export function CompanyPage() {
     toast('Настройки сохранены');
   };
 
-  const sellRoles = ROLE_ORDER.filter(roleSells);
-  const quietRoles = ROLE_ORDER.filter((r) => !roleSells(r)).map((r) => ROLES[r].short.toLowerCase());
+  const activeRoles = isServerMode ? ROLE_ORDER.filter(r => db.employees.some(e => e.active && e.roles.includes(r))) : ROLE_ORDER;
+  const sellRoles = activeRoles.filter(roleSells);
+  const quietRoles = activeRoles.filter((r) => !roleSells(r)).map((r) => ROLES[r].short.toLowerCase());
 
   const c = form.company;
+  const corrDigits = (c.correspondentAccount ?? '').replace(/\s/g, '');
+  const corrWarning = /^\d{1,19}$/.test(corrDigits) ? `В корреспондентском счёте ${corrDigits.length} цифр вместо 20. Проверьте реквизиты.` : null;
   const docValue = (v: string, fallback = 'не заполнено') => (v.trim() ? <span>{v}</span> : <span className="set-doc-empty">{fallback}</span>);
 
   return (
@@ -195,11 +206,13 @@ export function CompanyPage() {
             <div className="set-form">
               {COMPANY_FIELDS.map((f) => (
                 <Field key={f.key} label={f.label} error={err(f.key)} className={f.wide ? 'is-wide' : undefined}>
-                  <Input value={c[f.key]} placeholder={f.placeholder} invalid={!!err(f.key)} onChange={(e) => setCompany(f.key, e.target.value)} />
+                  <Input value={c[f.key] ?? ''} placeholder={f.placeholder} invalid={!!err(f.key)} onChange={(e) => setCompany(f.key, e.target.value)} />
                 </Field>
               ))}
             </div>
           </Card>
+
+          {corrWarning ? <Notice tone="warn">{corrWarning}</Notice> : null}
 
           <Card hint="settings.doc" title="Так видит клиент в счёте">
             <div className="set-doc">
@@ -230,6 +243,7 @@ export function CompanyPage() {
                 <span>Расчётный счёт</span>
                 {docValue(c.account)}
               </div>
+              {(['bik', 'correspondentAccount', 'kpp'] as const).map(key => <div className="set-doc-row" key={key}><span>{key === 'bik' ? 'БИК' : key === 'kpp' ? 'КПП' : 'Корреспондентский счёт'}</span>{docValue(c[key] ?? '')}</div>)}
               {docSample.buyer ? (
                 <div className="set-doc-row">
                   <span>Покупатель</span>

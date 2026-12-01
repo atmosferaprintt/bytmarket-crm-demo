@@ -69,6 +69,7 @@ export function DeltaText({ cur, prev, good = 'up' }: { cur: number; prev: numbe
 
 /** Маржа; если себестоимость известна не по всем строкам — пометка с подсказкой. */
 export function MarginText({ margin, share }: { margin: number | null; share: number }) {
+  if (share < 1) return <span className="faint">{share <= 0 ? 'нет данных' : 'неполные данные'}</span>;
   if (margin === null) return <span className="faint" title="Себестоимость неизвестна">нет данных</span>;
   return (
     <span className="rp-margin" title={share < 0.999 ? `Неполные данные: себестоимость известна по ${Math.round(share * 100)} % строк` : undefined}>

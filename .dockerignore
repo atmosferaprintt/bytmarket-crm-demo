@@ -1,0 +1,16 @@
+**
+!web/
+!web/**
+!server/
+!server/**
+web/node_modules/
+web/dist/
+web/.env*
+web/**/*.test.ts
+web/tsconfig.tsbuildinfo
+server/data/
+server/.build/
+server/.env*
+server/node_modules/
+server/*.test.mjs
+**/.DS_Store

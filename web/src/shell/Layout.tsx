@@ -8,6 +8,8 @@ import { useScoped } from '../roles/scope';
 import type { SectionKey } from '../roles/roles';
 import { SECTIONS, sectionLabel } from './nav';
 import { RoleSwitcher } from './RoleSwitcher';
+import { isServerMode } from '../data/remote';
+import { ConnectionStatus } from '../auth/AuthGate';
 import { CommandPalette } from './CommandPalette';
 import { TasksPanel } from './TasksPanel';
 import { EntityHost } from './entities';
@@ -149,13 +151,13 @@ export function Layout({ children }: { children: ReactNode }) {
             ))}
           </nav>
           <div className="sidebar-foot">
-            <button type="button" className="role-button" onClick={() => setRoleOpen(true)} title="Посмотреть глазами другого сотрудника" data-hint="shell.role">
+            <button type="button" className="role-button" onClick={() => { if (!isServerMode) setRoleOpen(true); }} title={isServerMode ? 'Владелец' : 'Посмотреть глазами другого сотрудника'} data-hint="shell.role">
               <Avatar name={me.name} />
               <span className="role-meta">
                 <span className="role-name" style={{ display: 'block' }}>{me.name}</span>
                 <span className="role-sub">{meta.name}</span>
               </span>
-              <ChevronsUpDown size={16} color="var(--nav-muted)" />
+              {!isServerMode ? <ChevronsUpDown size={16} color="var(--nav-muted)" /> : null}
             </button>
           </div>
         </div>
@@ -182,15 +184,16 @@ export function Layout({ children }: { children: ReactNode }) {
               <span className="spacer" />
             </>
           )}
-          <span className="demo-chip" title="Данные выдуманы, внешние сервисы не подключены">Демо</span>
+          <ConnectionStatus />
+          {!isServerMode ? <span className="demo-chip" title="Данные выдуманы, внешние сервисы не подключены">Демо</span> : null}
           <span className="hint-slot" data-hint-slot />
           <TrainingToggle />
           <button type="button" className="btn btn-ghost btn-icon topbar-tasks" onClick={() => setTasksOpen(true)} aria-label="Мои задачи" title="Мои задачи" data-hint="shell.tasks">
             <ListChecks />
             {openTasks ? <span className="tasks-count">{openTasks}</span> : null}
           </button>
-          {phone ? (
-            <button type="button" className="btn btn-ghost btn-icon" onClick={() => setRoleOpen(true)} aria-label="Сменить сотрудника" data-hint="shell.role-phone">
+          {phone && !isServerMode ? (
+            <button type="button" className="btn btn-ghost btn-icon" onClick={() => { if (!isServerMode) setRoleOpen(true); }} aria-label={isServerMode ? 'Владелец' : 'Сменить сотрудника'} data-hint="shell.role-phone">
               <Avatar name={me.name} size="sm" />
             </button>
           ) : null}
@@ -251,7 +254,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <EntityHost />
       <ToastStack />
       <HintLayer />
-      {roleOpen ? <RoleSwitcher onClose={() => setRoleOpen(false)} /> : null}
+      {roleOpen && !isServerMode ? <RoleSwitcher onClose={() => setRoleOpen(false)} /> : null}
       {searchOpen ? <CommandPalette onClose={() => setSearchOpen(false)} /> : null}
       {tasksOpen ? <TasksPanel onClose={() => setTasksOpen(false)} /> : null}
     </div>

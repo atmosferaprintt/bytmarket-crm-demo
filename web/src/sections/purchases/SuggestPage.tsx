@@ -5,7 +5,7 @@ import { CheckCircle2, Info, PencilLine, Send } from 'lucide-react';
 import type { Task } from '../../data/types';
 import type { ID } from '../../data/types';
 import type { SuggestionLine } from '../../data/ops';
-import { useDB, useDBVersion } from '../../data/store';
+import { getDB, useDB, useDBVersion } from '../../data/store';
 import { indexes } from '../../data/selectors';
 import { get } from '../../data/idx';
 import { plusDays } from '../../data/dates';
@@ -90,13 +90,13 @@ export default function SuggestPage() {
     return { ls, boxes: ls.reduce((z, l) => z + (boxes[l.productId] ?? l.boxes), 0) };
   };
 
-  const sendToOwner = (list: Group[]): string | null => {
+  const sendToOwner = async (list: Group[]): Promise<string | null> => {
     if (!owner) return 'В программе нет владельца — некому передать';
     let done = 0;
     for (const x of list) {
       const { ls, boxes: bx } = pick(x);
       if (!ls.length) continue;
-      const r = act(
+      const r = await act(
         'task.create',
         {
           title: `${SEND_PREFIX}${x.name}: ${fmt.count(ls.length, 'позиция', 'позиции', 'позиций')}, ${fmt.count(bx, 'коробка', 'коробки', 'коробок')} — по предложению на закупку`,
@@ -324,17 +324,20 @@ export default function SuggestPage() {
             setEdit(true);
           }}
           onClose={() => setConfirm(false)}
-          onCreate={(expectedAt, approve) => {
-            const r = act('purchase.create', { supplierId: s.id, expectedAt, lines: on.map((l) => ({ productId: l.productId, boxes: boxesOf(l), boxSize: l.boxSize, price: l.price })) }, me.id);
+          onCreate={async (expectedAt, approve) => {
+            const r = await act('purchase.create', { supplierId: s.id, expectedAt, lines: on.map((l) => ({ productId: l.productId, boxes: boxesOf(l), boxSize: l.boxSize, price: l.price })) }, me.id);
             if (!r.ok) return r.error;
-            const n = get(db, 'purchases', r.id!)?.number;
+            const n = get(getDB(), 'purchases', r.id!)?.number;
             if (approve) {
-              const a = act('purchase.approve', { purchaseId: r.id, expectedAt }, me.id);
+              const a = await act('purchase.approve', { purchaseId: r.id, expectedAt }, me.id);
               if (!a.ok) return `Закупка № ${n} создана черновиком, но не подтверждена: ${a.error}`;
             }
             // просьба склада «Подтвердить закупку у …» выполнена
             const st = sentTasks.get(s.id);
-            if (st) act('task.complete', { taskId: st.id }, me.id);
+            if (st) {
+              const completed = await act('task.complete', { taskId: st.id }, me.id);
+              if (!completed.ok) toast(`Закупка сохранена, задача не закрыта: ${completed.error}`, 'error');
+            }
             toast(`Закупка № ${n} ${approve ? 'создана и подтверждена' : 'создана черновиком'}${r.info ? `. ${r.info}` : ''}`);
             setConfirm(false);
             setBoxes({});
@@ -400,7 +403,7 @@ function ConfirmModal({
   qty: number;
   total: number;
   seeCost: boolean;
-  onCreate: (expectedAt: string, approve: boolean) => string | null;
+  onCreate: (expectedAt: string, approve: boolean) => Promise<string | null>;
   onEdit: () => void;
   onClose: () => void;
 }) {
@@ -423,7 +426,7 @@ function ConfirmModal({
           <Button variant="ghost" onClick={onClose}>
             Отмена
           </Button>
-          <Button variant="primary" onClick={() => setError(onCreate(expected, approve))}>
+          <Button variant="primary" onClick={async () => setError(await onCreate(expected, approve))}>
             {approve ? 'Создать и подтвердить' : 'Создать черновик'}
           </Button>
         </>
@@ -475,7 +478,7 @@ function SendModal({
   pick: (x: Group) => { ls: SuggestionLine[]; boxes: number };
   ownerName: string;
   canAll: boolean;
-  onSend: (list: Group[]) => string | null;
+  onSend: (list: Group[]) => Promise<string | null>;
   onClose: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -491,7 +494,7 @@ function SendModal({
           <Button variant="ghost" onClick={onClose}>
             Отмена
           </Button>
-          <Button variant="primary" icon={<Send />} onClick={() => setError(onSend(list))}>
+          <Button variant="primary" icon={<Send />} onClick={async () => setError(await onSend(list))}>
             {scope === 'one' ? `Передать: ${one.name}` : `Передать ${fmt.count(list.length, 'поставщика', 'поставщиков', 'поставщиков')}`}
           </Button>
         </>

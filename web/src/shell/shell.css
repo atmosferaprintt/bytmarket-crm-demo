@@ -28,9 +28,18 @@
 .topbar-logo { height: 28px; width: auto; }
 .topbar-date { font-size: var(--fs-13); font-weight: 600; color: var(--ink-2); white-space: nowrap; }
 .topbar-tasks { position: relative; }
+@media (min-width: 761px) and (max-width: 1100px) {
+  .topbar .search-trigger { width: 36px; min-width: 36px; padding: 8px; }
+  .topbar .search-trigger > span { display: none; }
+  .topbar .btn-icon, .auth-connection { flex-shrink: 0; }
+  .topbar { gap: 8px; }
+}
 @media (max-width: 760px) {
   /* на телефоне значки в шапке — под палец, не меньше 44 px */
   .topbar .btn-icon { width: 44px; height: 44px; }
+  .topbar-logo { width: 110px; height: auto; }
+  .topbar { gap: 4px; flex-wrap: wrap; height: auto; min-height: 56px; }
+  .auth-connection { margin-left: auto; }
 }
 .tasks-count {
   position: absolute; top: 0; right: -2px;

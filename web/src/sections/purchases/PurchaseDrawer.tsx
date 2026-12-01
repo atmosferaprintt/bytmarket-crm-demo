@@ -88,25 +88,25 @@ export default function EntityDrawer({ id, onClose, initialMode = 'view' }: Enti
   const rRows = recvRows(pu, recv, final, ix);
   const emptyLines = rRows.filter((x) => x.now === null && x.wait > 0).length;
 
-  const submitReceive = () => {
+  const submitReceive = async () => {
     setError(null);
     setTried(true);
     const err = recvError(rRows, final);
     if (err) return setError(err);
-    const r = act('purchase.receive', { purchaseId: pu.id, lines: recvPayload(rRows, final), final }, me.id);
+    const r = await act('purchase.receive', { purchaseId: pu.id, lines: recvPayload(rRows, final), final }, me.id);
     if (!r.ok) return setError(r.error);
     toast(r.info ? `Приёмка проведена: ${r.info}` : 'Приёмка проведена');
     setRecv({});
     setMode('view');
   };
 
-  const approve = () => {
-    const r = act('purchase.approve', { purchaseId: pu.id }, me.id);
+  const approve = async () => {
+    const r = await act('purchase.approve', { purchaseId: pu.id }, me.id);
     if (!r.ok) return toast(r.error, 'error');
     toast(`Закупка № ${pu.number} подтверждена`);
   };
-  const cancel = () => {
-    const r = act('purchase.cancel', { purchaseId: pu.id }, me.id);
+  const cancel = async () => {
+    const r = await act('purchase.cancel', { purchaseId: pu.id }, me.id);
     if (!r.ok) return toast(r.error, 'error');
     toast(`Закупка № ${pu.number} отменена`);
   };

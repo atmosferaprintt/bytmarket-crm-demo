@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import type { Employee, ID, RoleKey } from '../data/types';
 import { useDB, useDBVersion } from '../data/store';
 import { ROLES, roleCan, roleSees, type Perm, type RoleMeta, type SectionKey } from './roles';
+import { isServerMode } from '../data/remote';
 
 const KEY = 'bm-session-v2';
 
@@ -12,6 +13,7 @@ interface Stored {
 }
 
 function load(): Stored {
+  if (isServerMode) return { employeeId: null, role: 'owner' };
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) return JSON.parse(raw) as Stored;
@@ -61,6 +63,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const role: RoleKey = me.roles.includes(stored.role) ? stored.role : me.roles[0];
 
   const switchTo = useCallback((employeeId: ID, r: RoleKey) => {
+    if (isServerMode) return;
     const next = { employeeId, role: r };
     save(next);
     setStored(next);
@@ -72,7 +75,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       role,
       meta: ROLES[role],
       can: (perm) => roleCan(role, perm),
-      sees: (section) => roleSees(role, section),
+      sees: (section) => !(isServerMode && ['chats', 'delivery'].includes(section)) && roleSees(role, section),
       discountLimit: db.settings.discountLimits[role] ?? 0,
       switchTo,
     }),

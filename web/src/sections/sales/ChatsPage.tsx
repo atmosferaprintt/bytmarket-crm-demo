@@ -5,7 +5,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, BellRing, Check, CheckCheck, FileSpreadsheet, FileText, ListPlus, MessageCircle, Paperclip, Plus, Send, Store, Zap } from 'lucide-react';
 import type { Chat, ChatMessage, ID } from '../../data/types';
 import { CLIENT_SEGMENT_NAMES } from '../../data/types';
-import { dispatch, useDB, useDBVersion } from '../../data/store';
+import { isServerMode } from '../../data/remote';
+import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
 import { clientBalance, indexes, orderPayment } from './data';
 import { useSession } from '../../roles/session';
 import { useScoped } from '../../roles/scope';
@@ -100,7 +101,7 @@ export default function ChatsPage() {
 
   // открыли диалог — непрочитанные прочитаны
   useEffect(() => {
-    if (sel && sel.unread > 0) dispatch('chat.read', { chatId: sel.id }, me.id);
+    if (!isServerMode && sel && sel.unread > 0) void dispatch('chat.read', { chatId: sel.id }, me.id).then(r => { if (!r.ok) toast(r.error, 'error'); });
   }, [sel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const base = onlyMine ? sorted.filter((c) => isMine(c.clientId)) : sorted;
@@ -373,10 +374,11 @@ function Conversation({
     return m;
   }, [chat?.id, messages.length, version, clientId, !!onParse]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const send = () => {
+  const send = async () => {
+    if (isServerMode) return toast('Переписка недоступна: подключение WhatsApp ещё не настроено.', 'error');
     const t = text.trim();
     if (!t) return;
-    const r = dispatch('chat.send', chat ? { chatId: chat.id, text: t } : { clientId, text: t }, me.id);
+    const r = await dispatch('chat.send', chat ? { chatId: chat.id, text: t } : { clientId, text: t }, me.id);
     if (!r.ok) {
       setError(fixNo(r.error));
       toast(fixNo(r.error), 'error');
