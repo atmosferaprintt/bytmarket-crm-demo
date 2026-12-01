@@ -164,11 +164,14 @@ export function QtyInput({ value, onChange, min = 0, max, step = 1, ariaLabel = 
   );
 }
 
-/** Ввод суммы в рублях (целые). */
+/** Ввод рублей и копеек с запятой или точкой. */
 export const MoneyInput = forwardRef<HTMLInputElement, { value: number | ''; onChange: (v: number | '') => void; placeholder?: string; size?: 'sm' | 'md' | 'lg'; autoFocus?: boolean; invalid?: boolean; onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void; ariaLabel?: string }>(function MoneyInput(
   { value, onChange, placeholder, size = 'md', autoFocus, invalid, onKeyDown, ariaLabel },
   ref,
 ) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [draftValue, setDraftValue] = useState<number | ''>(value);
+  const displayed = draft !== null && draftValue === value ? draft : String(value).replace('.', ',');
   return (
     <span className="input-wrap">
       <input
@@ -176,13 +179,19 @@ export const MoneyInput = forwardRef<HTMLInputElement, { value: number | ''; onC
         onKeyDown={onKeyDown}
         aria-label={ariaLabel}
         className={cx('input', 'num', size === 'sm' && 'input-sm', size === 'lg' && 'input-lg', invalid && 'is-invalid')}
-        inputMode="numeric"
+        inputMode="decimal"
         autoFocus={autoFocus}
-        value={value === '' ? '' : String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}
+        value={displayed}
+        onBlur={() => setDraft(null)}
         placeholder={placeholder}
         onChange={(e) => {
-          const digits = e.target.value.replace(/[^\d]/g, '');
-          onChange(digits === '' ? '' : Number(digits));
+          const raw = e.target.value.replace(/\s/g, '').replace('.', ',');
+          if (!/^\d*(,\d{0,2})?$/.test(raw)) return;
+          const next = raw === '' ? '' : Number(raw.replace(',', '.') || 0);
+          if (next !== '' && !Number.isSafeInteger(Math.round(next * 100))) return;
+          setDraft(raw);
+          setDraftValue(next);
+          onChange(next);
         }}
         style={{ paddingRight: 30 }}
       />

@@ -18,10 +18,10 @@ export function num(value: number | null | undefined, digits = 0): string {
   return sign + groupDigits(i) + (f ? ',' + f : '');
 }
 
-/** Деньги без копеек: 12 400 ₽ */
+/** Деньги с копейками при наличии: 12 400 ₽ */
 export function money(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '—';
-  return num(Math.round(value)) + NB + '₽';
+  return price(value);
 }
 
 /** Деньги с копейками, только если они есть: 137,75 ₽ / 140 ₽ */

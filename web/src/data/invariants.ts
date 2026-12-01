@@ -1,3 +1,4 @@
+import { roundMoney } from './money';
 /* Проверка согласованности базы. Возвращает список нарушений по-русски; пустой список — всё сходится.
    Остатки = сумма движений; резерв = неотгруженное по подтверждённым заказам; ничего не в минусе;
    партии = факт; распределение платежа не больше суммы; номера документов растут по дате. */
@@ -56,13 +57,13 @@ export function checkInvariants(db: DB, opts: { allowReserveOverOnHand?: boolean
       if (l.shipped < 0 || l.shipped > l.qty) push(`Заказ №${o.number}: отгружено ${l.shipped} из ${l.qty}`);
       total += l.qty * l.price;
     }
-    if (total !== o.total) push(`Заказ №${o.number}: сумма ${o.total}, по строкам ${total}`);
+    if (roundMoney(total) !== o.total) push(`Заказ №${o.number}: сумма ${o.total}, по строкам ${total}`);
     if (o.state === 'closed' && o.ship === 'none') push(`Заказ №${o.number} закрыт без отгрузки`);
   }
   for (const r of db.receipts) {
     const total = r.lines.reduce((s, l) => s + l.qty * l.price, 0);
-    if (total !== r.total) push(`Чек №${r.number}: сумма ${r.total}, по строкам ${total}`);
-    if (r.kind === 'sale' && r.cash + r.card - r.change !== r.total) push(`Чек №${r.number}: оплата не сходится`);
+    if (roundMoney(total) !== r.total) push(`Чек №${r.number}: сумма ${r.total}, по строкам ${total}`);
+    if (r.kind === 'sale' && roundMoney(r.cash + r.card - r.change) !== r.total) push(`Чек №${r.number}: оплата не сходится`);
   }
 
   // партии со сроком = факт
@@ -82,7 +83,7 @@ export function checkInvariants(db: DB, opts: { allowReserveOverOnHand?: boolean
   for (const p of db.payments) {
     const a = p.allocations.reduce((s, x) => s + x.amount, 0);
     if (p.amount <= 0) push(`Платёж №${p.number}: сумма ${p.amount}`);
-    if (a > p.amount) push(`Платёж №${p.number}: распределено ${a} больше суммы ${p.amount}`);
+    if (roundMoney(a) > p.amount) push(`Платёж №${p.number}: распределено ${a} больше суммы ${p.amount}`);
     if (p.allocations.some((x) => x.amount <= 0)) push(`Платёж №${p.number}: пустое распределение`);
   }
   const bal = accountBalances(db);

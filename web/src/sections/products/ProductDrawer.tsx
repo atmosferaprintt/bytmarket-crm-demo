@@ -264,6 +264,16 @@ function MainTab({ row, mode }: { row: CatalogRow; mode: CatalogMode }) {
 
   return (
     <>
+      {role === 'owner' && p.catalogSources?.length ? <Block title="Данные из файлов">
+        {!p.active && p.retailPrice === 0 ? <p className="muted">Карточка подготовлена. Укажите цену продажи и включите товар в продажу. Количество можно внести на складе кнопкой «Указать количество».</p> : null}
+        {p.catalogSources.map(source => <div key={source.key} style={{ marginBottom: 12 }}>
+          <div className="w-600">{source.supplier} · {source.date.split('-').reverse().join('.')}</div>
+          <div className="muted">{source.file}, строка {source.row}</div>
+          <div>{source.priceKind === 'purchase' ? 'Закупочная цена из файла' : source.priceKind === 'sale' ? 'Цена продажи из файла' : 'Цена в документе'}: {source.price === null ? 'не указана' : fmt.price(source.price)} · В коробке: {source.box} шт</div>
+          {source.note ? <div className="muted">{source.note}</div> : null}
+          {source.originalBarcode && source.originalBarcode !== p.packs[0].barcode ? <div>Исходный код для проверки: {source.originalBarcode}</div> : null}
+        </div>)}
+      </Block> : null}
       <Block title="Цены за штуку" hint="products.card-prices">
         <PriceTiles row={row} mode={mode} />
       </Block>

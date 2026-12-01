@@ -42,3 +42,11 @@ export function isInn(code: string): boolean {
   if (/^\d{12}$/.test(code)) return ctrl(code, K11) === code.charCodeAt(10) - 48 && ctrl(code, K12) === code.charCodeAt(11) - 48;
   return false;
 }
+
+/** Valid EAN-8 and EAN-13 without changing the manufacturer's printed code. */
+export function isProductBarcode(code: string): boolean {
+  if (!/^(\d{8}|\d{13})$/.test(code)) return false;
+  let sum = 0;
+  for (let i = code.length - 2, n = 0; i >= 0; i--, n++) sum += Number(code[i]) * (n % 2 ? 1 : 3);
+  return (10 - sum % 10) % 10 === Number(code.at(-1));
+}

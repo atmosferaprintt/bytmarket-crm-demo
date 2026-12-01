@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { PackKey, Product } from '../../data/types';
 import { dispatchAsync as dispatch, useDB, useDBVersion } from '../../data/store';
-import { isEan13 } from '../../data/codes';
+import { isProductBarcode } from '../../data/codes';
 import { useSession } from '../../roles/session';
 import { Button, Checkbox, Field, Input, Modal, MoneyInput, Notice, Select, cx, fmt, toast } from '../../ui';
 import { PACK_NAME, barcodeIndex, categoryOptions, markupPct, minAllowedPrice, pct1 } from './lib';
@@ -126,8 +126,8 @@ export default function ProductForm({ product, onClose, onSaved }: { product?: P
     }
     const code = pk.barcode.trim();
     if (code) {
-      if (!/^\d{13}$/.test(code)) errs.barcode = 'Нужно 13 цифр';
-      else if (!isEan13(code)) errs.barcode = 'Неверная контрольная цифра';
+      if (!/^(\d{8}|\d{13})$/.test(code)) errs.barcode = 'Нужно 8 или 13 цифр';
+      else if (!isProductBarcode(code)) errs.barcode = 'Неверная контрольная цифра';
       else {
         const owner = barcodes.get(code);
         if (owner && owner.id !== product?.id) errs.barcode = `Уже есть у товара «${owner.name}»`;

@@ -1,3 +1,5 @@
+import { importCatalog } from './catalogImport';
+import { roundMoney } from './money';
 /* Операции изменения данных демо. Каждая — чистый детерминированный редьюсер
    (db, payload, ctx) => OpResult: меняет db на месте; при нарушении правила бросает OpError
    и ничего не меняет (сначала все проверки, потом изменения; applyOp дополнительно откатывает
@@ -82,6 +84,7 @@ import {
   oneOf,
   parseLines,
   posInt,
+  moneyValue,
   priceLines,
   product,
   qtyByProduct,
@@ -92,7 +95,7 @@ import {
 import type { OpCtx, OpResult, StockDelta } from './opkit';
 import { dateOf, dayNum, dayText, diffDays, plusDays } from './dates';
 import { days, pcs, rub } from './text';
-import { isEan13, isInn, makeEan13 } from './codes';
+import { isProductBarcode, isInn, makeEan13 } from './codes';
 import { SALES_WINDOW_DAYS, SUGGEST_SAFETY_DAYS, isBelowMin } from './thresholds';
 import { WA_AUTO_META, ensureChat, waAfterOp } from './whatsapp';
 
@@ -226,7 +229,7 @@ function shiftOpen(db: DB, payload: { openingCash?: number; sellerId?: ID } | un
   if (cur) fail(`Смена уже открыта: ${empName(db, cur.sellerId)} с ${cur.openedAt.slice(11, 16)}`);
   const sellerId = typeof p.sellerId === 'string' ? p.sellerId : ctx.actorId;
   if (!hasRole(db, sellerId, 'seller', 'owner')) fail('Смену открывает продавец');
-  const openingCash = p.openingCash === undefined ? 5000 : nonNegInt(p.openingCash, 'Размен');
+  const openingCash = p.openingCash === undefined ? 5000 : moneyValue(p.openingCash, 'Размен', true);
   const n = nextNo(db, 'shift');
   const s: Shift = { id: 'sh-' + n, number: n, sellerId, openedAt: ctx.at, closedAt: null, openingCash, countedCash: null };
   db.shifts.push(s);
@@ -239,7 +242,7 @@ function shiftClose(db: DB, payload: { shiftId?: ID; countedCash: number; diffRe
   const s = typeof p.shiftId === 'string' ? get(db, 'shifts', p.shiftId) : openShiftOf(db);
   if (!s) fail('Открытой смены нет');
   if (s.closedAt) fail('Смена уже закрыта');
-  const counted = nonNegInt(p.countedCash, 'Пересчитано наличных');
+  const counted = moneyValue(p.countedCash, 'Пересчитано наличных', true);
   const sum = shiftSummary(db, s.id);
   const cashNet = counted - s.openingCash;
   if (cashNet !== 0) {
@@ -300,19 +303,19 @@ function receiptCheckout(db: DB, payload: CheckoutPayload, ctx: OpCtx): OpResult
     const a = available(db, pid, 'shop');
     if (a < q) fail(`${shortName(product(db, pid))}: в магазине доступно ${pcs(a)}, а в чеке ${pcs(q)}`);
   }
-  const total = lines.reduce((s, l) => s + l.qty * l.price, 0);
+  const total = roundMoney(lines.reduce((s, l) => s + l.qty * l.price, 0));
   let cash: number;
   let card: number;
   if (p.cash === undefined && p.card === undefined) {
     cash = total;
     card = 0;
   } else {
-    cash = p.cash === undefined ? 0 : nonNegInt(p.cash, 'Наличные');
-    card = p.card === undefined ? 0 : nonNegInt(p.card, 'Карта');
+    cash = p.cash === undefined ? 0 : moneyValue(p.cash, 'Наличные', true);
+    card = p.card === undefined ? 0 : moneyValue(p.card, 'Карта', true);
   }
   if (card > total) fail('Оплата картой больше суммы чека');
-  if (cash + card < total) fail(`Не хватает оплаты: к оплате ${rub(total)}, внесено ${rub(cash + card)}`);
-  const change = cash + card - total;
+  if (roundMoney(cash + card) < total) fail(`Не хватает оплаты: к оплате ${rub(total)}, внесено ${rub(cash + card)}`);
+  const change = roundMoney(cash + card - total);
   const n = nextNo(db, 'receipt');
   const r: Receipt = {
     id: 'r-' + n,
@@ -372,7 +375,7 @@ function receiptRefund(db: DB, payload: RefundPayload, ctx: OpCtx): OpResult {
     const ol = orig.lines.find((z) => z.productId === pr.id)!;
     return { ol, qty, reason };
   });
-  const amount = lines.reduce((s, l) => s + l.qty * l.ol.price, 0);
+  const amount = roundMoney(lines.reduce((s, l) => s + l.qty * l.ol.price, 0));
   const method: 'cash' | 'card' =
     p.method === 'cash' || p.method === 'card' ? p.method : orig.card >= orig.total ? 'card' : 'cash';
   if (method === 'card' && orig.card === 0) fail('Чек оплачен наличными — вернуть можно только наличными');
@@ -523,7 +526,7 @@ function orderCreate(db: DB, payload: OrderCreatePayload, ctx: OpCtx): OpResult 
   const fulfillment = oneOf(p.fulfillment ?? 'delivery', ['delivery', 'pickup'] as const, 'Способ получения');
   const source = oneOf(p.source ?? (repOnly ? 'rep' : 'manager'), ['manager', 'rep', 'phone', 'chat', 'repeat'] as const, 'Источник');
   const { lines, info } = priceLines(db, parseLines(p.lines, 'Заказ'), client.priceType, ctx);
-  const total = lines.reduce((s, l) => s + l.qty * l.price, 0);
+  const total = roundMoney(lines.reduce((s, l) => s + l.qty * l.price, 0));
   const n = nextNo(db, 'order');
   const o: Order = {
     id: 'o-' + n,
@@ -585,7 +588,7 @@ function orderUpdate(
   if (p.lines !== undefined) {
     const priced = priceLines(db, parseLines(p.lines, 'Заказ'), client.priceType, ctx);
     newLines = priced.lines.map((l) => ({ ...l, shipped: 0 }));
-    newTotal = newLines.reduce((s, l) => s + l.qty * l.price, 0);
+    newTotal = roundMoney(newLines.reduce((s, l) => s + l.qty * l.price, 0));
     changes.push(`состав: ${newLines.length} поз., ${rub(newTotal)}`);
   }
   const pointId = p.pointId !== undefined ? pointCheck(client, p.pointId) : o.pointId;
@@ -905,7 +908,7 @@ export function repeatPreview(db: DB, orderId: ID, at?: string): RepeatPreviewRe
   let oldTotal = 0;
   let total = 0;
   for (const l of o.lines) {
-    oldTotal += l.qty * l.price;
+    oldTotal = roundMoney(oldTotal + l.qty * l.price);
     const p = get(db, 'products', l.productId);
     const ch: string[] = [];
     if (!p || !p.active) {
@@ -958,7 +961,7 @@ export function repeatPreview(db: DB, orderId: ID, at?: string): RepeatPreviewRe
       status = fit > 0 ? 'short' : 'unavailable';
     }
     used.set(p.id, (used.get(p.id) ?? 0) + qty);
-    total += qty * pr.price;
+    total = roundMoney(total + qty * pr.price);
     lines.push({
       productId: p.id,
       name: p.name,
@@ -988,10 +991,10 @@ export function repeatPreview(db: DB, orderId: ID, at?: string): RepeatPreviewRe
 /** Свободный остаток к распределению по заказу (без учёта ожидающих подтверждения). */
 function orderFree(db: DB, o: Order): { debtFree: number; restFree: number } {
   const op = orderPayment(db, o);
-  const due = o.state === 'draft' ? Math.max(0, o.total - op.paid) : op.due;
-  const free = Math.max(0, due - op.pending);
-  const debtFree = Math.max(0, Math.min(free, op.debt - op.pending));
-  return { debtFree, restFree: free - debtFree };
+  const due = o.state === 'draft' ? Math.max(0, roundMoney(o.total - op.paid)) : op.due;
+  const free = Math.max(0, roundMoney(due - op.pending));
+  const debtFree = Math.max(0, Math.min(free, roundMoney(op.debt - op.pending)));
+  return { debtFree, restFree: roundMoney(free - debtFree) };
 }
 
 /** Авто-распределение: сначала самые старые долги за отгруженное, затем предоплата открытых заказов. */
@@ -1004,8 +1007,8 @@ function autoAllocate(db: DB, clientId: ID, amount: number, preferOrderId?: ID |
   const take = (id: ID, v: number): void => {
     const q = Math.min(v, left);
     if (q <= 0) return;
-    out.set(id, (out.get(id) ?? 0) + q);
-    left -= q;
+    out.set(id, roundMoney((out.get(id) ?? 0) + q));
+    left = roundMoney(left - q);
   };
   if (preferOrderId) {
     const x = orders.find((z) => z.o.id === preferOrderId);
@@ -1029,12 +1032,12 @@ function parseAllocations(db: DB, raw: unknown, clientId: ID, amount: number): A
     const a = obj(x);
     const o = orderOf(db, a.orderId);
     if (o.clientId !== clientId) fail(`Заказ №${o.number} другого клиента`);
-    const v = posInt(a.amount, 'Сумма распределения');
+    const v = moneyValue(a.amount, 'Сумма распределения');
     const { debtFree, restFree } = orderFree(db, o);
     if (v > debtFree + restFree) fail(`На заказ №${o.number} к оплате ${rub(debtFree + restFree)}, а распределено ${rub(v)}`);
     return { orderId: o.id, amount: v };
   });
-  const sum = list.reduce((s, a) => s + a.amount, 0);
+  const sum = roundMoney(list.reduce((s, a) => s + a.amount, 0));
   if (sum > amount) fail(`Распределено ${rub(sum)} — больше суммы платежа ${rub(amount)}`);
   return list;
 }
@@ -1088,7 +1091,7 @@ function paymentClient(db: DB, payload: PaymentClientPayload, ctx: OpCtx): OpRes
     const ex = byIdempotencyKey(db, 'payments', ik);
     if (ex) return { id: ex.id, info: 'Оплата уже записана — повтор не создаёт второй платёж' };
   }
-  const amount = posInt(p.amount, 'Сумма');
+  const amount = moneyValue(p.amount, 'Сумма');
   const method = oneOf(p.method ?? 'transfer', PAY_METHODS, 'Способ оплаты');
   const comment = text(p.comment, 'Комментарий', false);
   if (p.clientId === null || p.clientId === undefined) {
@@ -1114,7 +1117,7 @@ function paymentClient(db: DB, payload: PaymentClientPayload, ctx: OpCtx): OpRes
   const status = oneOf(p.status ?? 'posted', ['posted', 'pending'] as const, 'Статус');
   const allocations = p.allocations !== undefined ? parseAllocations(db, p.allocations, client.id, amount) : autoAllocate(db, client.id, amount);
   const pay = pushClientPayment(db, ctx, { clientId: client.id, amount, method, account, status, allocations, comment, idempotencyKey: ik, deliveryId: null });
-  const allocated = allocations.reduce((s, a) => s + a.amount, 0);
+  const allocated = roundMoney(allocations.reduce((s, a) => s + a.amount, 0));
   const notes: string[] = [];
   if (status === 'pending') notes.push('Ждёт подтверждения банка — долг не уменьшен');
   if (amount > allocated) notes.push(`Аванс ${rub(amount - allocated)}`);
@@ -1156,7 +1159,7 @@ function paymentRefund(
   const p = obj(payload);
   requireRole(db, ctx, ['accountant', 'manager'], 'Вернуть деньги');
   const client = clientOf(db, p.clientId);
-  const amount = posInt(p.amount, 'Сумма');
+  const amount = moneyValue(p.amount, 'Сумма');
   const method = oneOf(p.method ?? 'transfer', PAY_METHODS, 'Способ');
   const account = oneOf(p.account ?? defaultAccount(method), ACCOUNTS, 'Касса или счёт');
   let order: Order | null = null;
@@ -1164,7 +1167,7 @@ function paymentRefund(
     order = orderOf(db, p.orderId);
     if (order.clientId !== client.id) fail('Заказ другого клиента');
     const op = orderPayment(db, order);
-    const over = Math.max(0, op.paid - op.amount);
+    const over = Math.max(0, roundMoney(op.paid - op.amount));
     if (amount > over) fail(`По заказу №${order.number} переплата ${rub(over)} — вернуть больше нельзя`);
   } else {
     const adv = clientBalance(db, client.id).advance;
@@ -1201,7 +1204,7 @@ function paymentSupplier(
   requireRole(db, ctx, ['accountant'], 'Оплатить поставщику');
   const s = typeof p.supplierId === 'string' ? get(db, 'suppliers', p.supplierId) : undefined;
   if (!s) fail('Поставщик не найден');
-  const amount = posInt(p.amount, 'Сумма');
+  const amount = moneyValue(p.amount, 'Сумма');
   const method = oneOf(p.method ?? 'transfer', PAY_METHODS, 'Способ');
   const account = oneOf(p.account ?? defaultAccount(method), ACCOUNTS, 'Касса или счёт');
   let allocations: Allocation[];
@@ -1210,12 +1213,12 @@ function paymentSupplier(
       const a = obj(x);
       const pu = purchaseOf(db, a.purchaseId);
       if (pu.supplierId !== s.id) fail(`Закупка №${pu.number} другого поставщика`);
-      const v = posInt(a.amount, 'Сумма');
+      const v = moneyValue(a.amount, 'Сумма');
       const left = purchaseAccepted(db, pu.id) - purchasePaid(db, pu.id);
       if (v > left) fail(`По закупке №${pu.number} к оплате ${rub(left)}, а распределено ${rub(v)}`);
       return { purchaseId: pu.id, amount: v };
     });
-    if (allocations.reduce((z, a) => z + a.amount, 0) > amount) fail('Распределено больше суммы платежа');
+    if (roundMoney(allocations.reduce((z, a) => z + a.amount, 0)) > amount) fail('Распределено больше суммы платежа');
   } else {
     allocations = [];
     let left = amount;
@@ -1223,7 +1226,7 @@ function paymentSupplier(
       if (left <= 0) break;
       const v = Math.min(left, u.amount);
       allocations.push({ purchaseId: u.purchaseId, amount: v });
-      left -= v;
+      left = roundMoney(left - v);
     }
   }
   needMoney(db, account, amount);
@@ -1252,7 +1255,7 @@ function paymentExpense(db: DB, payload: { category: string; amount: number; met
     ctx = { ...ctx0, at: `${date}T12:00` };
   }
   const category = oneOf(p.category, EXPENSE_CATEGORIES, 'Категория расхода');
-  const amount = posInt(p.amount, 'Сумма');
+  const amount = moneyValue(p.amount, 'Сумма');
   const method = oneOf(p.method ?? 'transfer', PAY_METHODS, 'Способ');
   const account = oneOf(p.account ?? defaultAccount(method), ACCOUNTS, 'Касса или счёт');
   needMoney(db, account, amount);
@@ -1274,7 +1277,7 @@ function paymentTransfer(db: DB, payload: { from: AccountKey; to: AccountKey; am
   const from = oneOf(p.from, ACCOUNTS, 'Откуда');
   const to = oneOf(p.to, ACCOUNTS, 'Куда');
   if (from === to) fail('Выберите разные кассы или счёт');
-  const amount = posInt(p.amount, 'Сумма');
+  const amount = moneyValue(p.amount, 'Сумма');
   needMoney(db, from, amount);
   const pay = newPayment(db, ctx, {
     kind: 'transfer',
@@ -1293,7 +1296,7 @@ function balanceInitial(db: DB, payload: { balances: Partial<Record<AccountKey, 
   const p = obj(payload);
   requireRole(db, ctx, ['accountant'], 'Начальные остатки денег');
   const b = obj(p.balances);
-  const list = ACCOUNTS.filter((a) => b[a] !== undefined).map((a) => ({ a, v: nonNegInt(b[a], ACCOUNT_NAMES[a]) }));
+  const list = ACCOUNTS.filter((a) => b[a] !== undefined).map((a) => ({ a, v: moneyValue(b[a], ACCOUNT_NAMES[a], true) }));
   if (!list.length) fail('Укажите остатки');
   let last: Payment | null = null;
   for (const { a, v } of list) {
@@ -1511,7 +1514,7 @@ function purchaseCreate(
     seen.add(pr.id);
     const boxes = posInt(l.boxes, 'Коробок');
     const boxSize = l.boxSize === undefined ? boxSizeOf(pr) : posInt(l.boxSize, 'Штук в коробке');
-    const price = l.price === undefined ? (pr.cost ?? Math.round(pr.wholesalePrice * 0.7)) : posInt(l.price, 'Закупочная цена');
+    const price = l.price === undefined ? (pr.cost ?? roundMoney(pr.wholesalePrice * 0.7)) : moneyValue(l.price, 'Закупочная цена');
     return { productId: pr.id, boxSize, boxes, qty: boxes * boxSize, received: null, defect: 0, price, diffReason: null };
   });
   const n = nextNo(db, 'purchase');
@@ -1525,7 +1528,7 @@ function purchaseCreate(
     state: 'draft',
     location: oneOf(p.location ?? 'warehouse', LOCATIONS, 'Место'),
     lines,
-    total: lines.reduce((z, l) => z + l.qty * l.price, 0),
+    total: roundMoney(lines.reduce((z, l) => z + l.qty * l.price, 0)),
     dueDate: null,
     authorId: ctx.actorId,
     approvedBy: null,
@@ -1612,7 +1615,7 @@ function purchaseReceive(
     const s = get(db, 'suppliers', pu.supplierId);
     pu.dueDate = plusDays(dayOf(ctx), s?.deferDays ?? 0);
   }
-  pu.total = pu.lines.reduce((z, l) => z + (l.received === null ? l.qty : l.received - l.defect) * l.price, 0);
+  pu.total = roundMoney(pu.lines.reduce((z, l) => z + (l.received === null ? l.qty : l.received - l.defect) * l.price, 0));
   const defects = plan.reduce((z, x) => z + x.defectDelta, 0);
   const parts = [
     changed ? `Принято на склад ${pcs(deltas.reduce((z, d) => z + d.dOnHand, 0))}` : 'Новых поступлений нет — движения не созданы',
@@ -1706,7 +1709,7 @@ export function purchaseSuggestion(db: DB, supplierId?: ID, opts: SuggestionOpti
     if (!needs(avail)) continue;
     const need = target - avail - expected;
     const boxes = Math.max(1, Math.ceil(need / boxSize));
-    const price = p.cost ?? Math.round(p.wholesalePrice * 0.7);
+    const price = p.cost ?? roundMoney(p.wholesalePrice * 0.7);
     const daysLeft = perDay > 0 ? Math.floor(avail / perDay) : null;
     const reason: SuggestionReason =
       reserved > 0 && !needs(avail + reserved)
@@ -1730,7 +1733,7 @@ export function purchaseSuggestion(db: DB, supplierId?: ID, opts: SuggestionOpti
       boxes,
       qty: boxes * boxSize,
       price,
-      amount: boxes * boxSize * price,
+      amount: roundMoney(boxes * boxSize * price),
       reason,
     });
   }
@@ -1774,9 +1777,9 @@ function returnFromOrder(
     const ol = o.lines.find((z) => z.productId === pr.id)!;
     return { productId: pr.id, qty, price: ol.price, reason };
   });
-  const amount = lines.reduce((z, l) => z + l.qty * l.price, 0);
+  const amount = roundMoney(lines.reduce((z, l) => z + l.qty * l.price, 0));
   const before = orderPayment(db, o);
-  const overAfter = Math.max(0, before.paid - Math.max(0, before.amount - amount));
+  const overAfter = Math.max(0, roundMoney(before.paid - Math.max(0, before.amount - amount)));
   const refundAmount = p.refund === true ? Math.min(amount, overAfter) : 0;
   const method = oneOf(p.method ?? 'transfer', PAY_METHODS, 'Способ');
   const account = oneOf(p.account ?? defaultAccount(method), ACCOUNTS, 'Касса или счёт');
@@ -1865,10 +1868,10 @@ function deliveryCreate(
   const date = isoDate(p.date, 'Дата доставки');
   const interval = p.interval === undefined ? '10:00–14:00' : String(p.interval).replace('-', '–');
   if (!INTERVAL_RE.test(interval)) fail('Интервал: в виде «10:00–13:00»');
-  const fee = p.fee === undefined ? (o.total >= db.settings.freeDeliveryFrom ? 0 : db.settings.deliveryFee) : nonNegInt(p.fee, 'Стоимость для клиента');
+  const fee = p.fee === undefined ? (o.total >= db.settings.freeDeliveryFrom ? 0 : db.settings.deliveryFee) : moneyValue(p.fee, 'Стоимость для клиента', true);
   const pay = orderPayment(db, o);
   // к получению — остаток по заказу у клиента без отсрочки; плата за доставку хранится отдельно (fee)
-  const collect = p.collect === undefined ? (client.deferDays === 0 ? Math.max(0, pay.due - pay.pending) : 0) : nonNegInt(p.collect, 'К получению');
+  const collect = p.collect === undefined ? (client.deferDays === 0 ? Math.max(0, pay.due - pay.pending) : 0) : moneyValue(p.collect, 'К получению', true);
   let weight = 0;
   let places = 0;
   for (const l of o.lines) {
@@ -1902,7 +1905,7 @@ function deliveryCreate(
     routeOrder: courierId && p.routeOrder !== undefined ? posInt(p.routeOrder, 'Порядок') : 0,
     places: p.places === undefined ? Math.max(1, places) : posInt(p.places, 'Мест'),
     weightKg: p.weightKg === undefined ? Math.round(weight * 10) / 10 : Number(p.weightKg),
-    cost: p.cost === undefined ? (pt.district.startsWith('Трусов') ? 450 : 300) : nonNegInt(p.cost, 'Стоимость доставки'),
+    cost: p.cost === undefined ? (pt.district.startsWith('Трусов') ? 450 : 300) : moneyValue(p.cost, 'Стоимость доставки', true),
     fee,
     collect,
     collected: 0,
@@ -1989,7 +1992,7 @@ function deliveryDeliver(db: DB, payload: { deliveryId: ID; collected?: number; 
   courierMayAct(db, ctx, d, 'Вручение');
   if (d.state !== 'on_way') fail(d.state === 'assigned' ? 'Сначала отметьте выезд' : 'Доставка не в пути');
   const o = orderOf(db, d.orderId);
-  const collected = p.collected === undefined ? 0 : nonNegInt(p.collected, 'Получено');
+  const collected = p.collected === undefined ? 0 : moneyValue(p.collected, 'Получено', true);
   const method = oneOf(p.method ?? 'cash', PAY_METHODS, 'Способ оплаты');
   if (collected > 0) {
     const account: AccountKey = method === 'cash' ? 'courier_cash' : 'bank';
@@ -2004,7 +2007,7 @@ function deliveryDeliver(db: DB, payload: { deliveryId: ID; collected?: number; 
       idempotencyKey: null,
       deliveryId: d.id,
     });
-    d.collected += collected;
+    d.collected = roundMoney(d.collected + collected);
     d.collectedMethod = method;
     if (method === 'cash') d.handedIn = false;
   }
@@ -2124,7 +2127,7 @@ function deliveryReturnToStock(db: DB, payload: { deliveryId: ID; comment?: stri
     if (q > 0) lines.push({ productId: l.productId, qty: q, price: l.price, reason: 'delivery_failed' });
   }
   if (!lines.length) fail('По заказу нечего возвращать');
-  const amount = lines.reduce((z, l) => z + l.qty * l.price, 0);
+  const amount = roundMoney(lines.reduce((z, l) => z + l.qty * l.price, 0));
   const n = nextNo(db, 'return');
   const ret: Return = {
     id: 'ret-' + n,
@@ -2164,13 +2167,13 @@ function courierHandIn(db: DB, payload: { courierId?: ID; counted?: number; comm
   if (!courier || !courier.roles.includes('courier')) fail('Курьер не найден');
   if (me.roles.includes('courier') && me.roles.length === 1 && me.id !== courierId) fail('Сдать можно только свои деньги');
   const list = db.deliveries.filter((d) => d.courierId === courierId && d.collectedMethod === 'cash' && d.collected > 0 && !d.handedIn);
-  const sum = list.reduce((z, d) => z + d.collected, 0);
+  const sum = roundMoney(list.reduce((z, d) => z + d.collected, 0));
   if (sum === 0) fail('Курьеру нечего сдавать');
   needMoney(db, 'courier_cash', sum);
   // пересчитали меньше, чем курьер получил по доставкам: принимаем пересчитанное, разницу записываем недостачей на курьере
-  const counted = p.counted === undefined ? sum : nonNegInt(p.counted, 'Пересчитано');
+  const counted = p.counted === undefined ? sum : moneyValue(p.counted, 'Пересчитано', true);
   if (counted > sum) fail(`Пересчитано ${rub(counted)} — больше, чем курьер получил по доставкам (${rub(sum)}). Проверьте сумму`);
-  const shortage = sum - counted;
+  const shortage = roundMoney(sum - counted);
   const reason = text(p.comment, 'Комментарий', false);
   if (shortage > 0 && !reason) fail('Недостача: напишите, что сказал курьер');
   let payId: ID | null = null;
@@ -2389,8 +2392,8 @@ function priceSet(db: DB, payload: { productId: ID; retailPrice?: number; wholes
   const p = obj(payload);
   requireRole(db, ctx, [], 'Изменить цену');
   const pr = product(db, p.productId);
-  const retail = p.retailPrice === undefined ? pr.retailPrice : posInt(p.retailPrice, 'Розничная цена');
-  const wholesale = p.wholesalePrice === undefined ? pr.wholesalePrice : posInt(p.wholesalePrice, 'Оптовая цена');
+  const retail = p.retailPrice === undefined ? pr.retailPrice : moneyValue(p.retailPrice, 'Розничная цена');
+  const wholesale = p.wholesalePrice === undefined ? pr.wholesalePrice : moneyValue(p.wholesalePrice, 'Оптовая цена');
   setPrices(db, ctx, pr, retail, wholesale);
   const warn = pr.cost !== null && wholesale < Math.ceil((pr.cost * (100 + db.settings.minMarginPct)) / 100) ? 'Оптовая цена ниже минимальной наценки' : undefined;
   return { id: pr.id, info: warn ? `${warn}. История заказов не меняется` : 'История заказов не меняется' };
@@ -2417,7 +2420,7 @@ function promoCreate(
     target = { type: 'brand', id: String(t.id) };
   } else fail('На что действует акция: товары, категория или бренд');
   const kind = oneOf(p.kind, ['percent', 'price'] as const, 'Вид скидки');
-  const value = posInt(p.value, kind === 'percent' ? 'Процент' : 'Цена');
+  const value = kind === 'percent' ? posInt(p.value, 'Процент') : moneyValue(p.value, 'Цена');
   if (kind === 'percent' && value > 90) fail('Скидка по акции — не больше 90 %');
   const start = isoDate(p.start, 'Начало');
   const end = isoDate(p.end, 'Окончание');
@@ -2459,7 +2462,7 @@ function parsePacks(db: DB, raw: unknown, exceptProductId?: ID): Pack[] {
       const n = nextNo(db, 'innerBarcode');
       barcode = makeEan13('20' + String(n).padStart(10, '0'));
     }
-    if (!isEan13(barcode)) fail(`Штрихкод ${barcode}: нужен EAN-13 с верной контрольной цифрой`);
+    if (!isProductBarcode(barcode)) fail(`Штрихкод ${barcode}: нужен EAN-8 или EAN-13 с верной контрольной цифрой`);
     if (used.has(barcode)) fail(`Штрихкод ${barcode} уже есть у другого товара`);
     used.add(barcode);
     const name = typeof pk.name === 'string' && pk.name.trim() ? pk.name.trim() : key === 'pcs' ? 'шт' : key === 'pack' ? `упак. ${qty} шт` : `коробка ${qty} шт`;
@@ -2480,8 +2483,8 @@ function productCreate(db: DB, payload: ProductInput, ctx: OpCtx): OpResult {
   if (!brand) fail('Укажите бренд');
   const cat = get(db, 'categories', String(p.categoryId ?? ''));
   if (!cat) fail('Укажите категорию');
-  const retailPrice = posInt(p.retailPrice, 'Розничная цена');
-  const wholesalePrice = p.wholesalePrice === undefined ? retailPrice : posInt(p.wholesalePrice, 'Оптовая цена');
+  const retailPrice = moneyValue(p.retailPrice, 'Розничная цена', p.active === false);
+  const wholesalePrice = p.wholesalePrice === undefined ? retailPrice : moneyValue(p.wholesalePrice, 'Оптовая цена', p.active === false);
   if (wholesalePrice > retailPrice) fail('Оптовая цена не может быть выше розничной');
   const n = nextNo(db, 'product');
   const sku = typeof p.sku === 'string' && p.sku.trim() ? p.sku.trim() : `БМ-${String(n).padStart(5, '0')}`;
@@ -2501,7 +2504,7 @@ function productCreate(db: DB, payload: ProductInput, ctx: OpCtx): OpResult {
     packs,
     retailPrice,
     wholesalePrice,
-    cost: p.cost === undefined || p.cost === null ? null : posInt(p.cost, 'Себестоимость'),
+    cost: p.cost === undefined || p.cost === null ? null : moneyValue(p.cost, 'Себестоимость'),
     minStock: p.minStock === undefined ? 0 : nonNegInt(p.minStock, 'Минимальный остаток'),
     active: p.active !== false,
     supplierIds: Array.isArray(p.supplierIds) ? p.supplierIds.map(String).filter((id) => get(db, 'suppliers', id)) : [],
@@ -2565,7 +2568,7 @@ function productUpdate(db: DB, payload: { productId: ID; patch: ProductInput }, 
     }
   }
   if (patch.cost !== undefined) {
-    const v = patch.cost === null ? null : posInt(patch.cost, 'Себестоимость');
+    const v = patch.cost === null ? null : moneyValue(patch.cost, 'Себестоимость');
     if (v !== pr.cost) {
       next.cost = v;
       changes.push(`себестоимость: была ${pr.cost === null ? 'не указана' : rub(pr.cost)}, стала ${v === null ? 'не указана' : rub(v)}`);
@@ -2604,8 +2607,9 @@ function productUpdate(db: DB, payload: { productId: ID; patch: ProductInput }, 
     changes.push(next.marking ? 'подлежит маркировке' : 'без маркировки');
   }
   const priceChange = patch.retailPrice !== undefined || patch.wholesalePrice !== undefined;
-  const retail = patch.retailPrice === undefined ? pr.retailPrice : posInt(patch.retailPrice, 'Розничная цена');
-  const wholesale = patch.wholesalePrice === undefined ? pr.wholesalePrice : posInt(patch.wholesalePrice, 'Оптовая цена');
+  const retail = patch.retailPrice === undefined ? pr.retailPrice : moneyValue(patch.retailPrice, 'Розничная цена', !(next.active ?? pr.active));
+  const wholesale = patch.wholesalePrice === undefined ? pr.wholesalePrice : moneyValue(patch.wholesalePrice, 'Оптовая цена', !(next.active ?? pr.active));
+  if ((next.active ?? pr.active) && (retail <= 0 || wholesale <= 0)) fail('Для продажи укажите положительные розничную и оптовую цены');
   const pricesDiffer = priceChange && (retail !== pr.retailPrice || wholesale !== pr.wholesalePrice);
   if (pricesDiffer && wholesale > retail) fail('Оптовая цена не может быть выше розничной');
   if (!changes.length && !pricesDiffer) fail('Изменений нет');
@@ -2681,10 +2685,10 @@ function clientCreate(db: DB, payload: Partial<Client>, ctx: OpCtx): OpResult {
     points: parsePoints(db, p.points ?? []),
     contacts: parseContacts(db, p.contacts ?? []),
     deferDays: p.deferDays === undefined ? 0 : nonNegInt(p.deferDays, 'Отсрочка'),
-    creditLimit: p.creditLimit === undefined ? 0 : nonNegInt(p.creditLimit, 'Кредитный лимит'),
+    creditLimit: p.creditLimit === undefined ? 0 : moneyValue(p.creditLimit, 'Кредитный лимит', true),
     ownerId,
     orderEveryDays: p.orderEveryDays === undefined || p.orderEveryDays === null ? null : posInt(p.orderEveryDays, 'Частота заказа'),
-    minOrder: p.minOrder === undefined ? 0 : nonNegInt(p.minOrder, 'Минимальный заказ'),
+    minOrder: p.minOrder === undefined ? 0 : moneyValue(p.minOrder, 'Минимальный заказ', true),
     note: text(p.note, 'Заметка', false),
     createdAt: dayOf(ctx),
     active: p.active !== false,
@@ -2739,14 +2743,14 @@ function clientUpdate(db: DB, payload: { clientId: ID; patch: Partial<Client> },
     }
   }
   if (patch.creditLimit !== undefined) {
-    const v = nonNegInt(patch.creditLimit, 'Кредитный лимит');
+    const v = moneyValue(patch.creditLimit, 'Кредитный лимит', true);
     if (v !== c.creditLimit) {
       next.creditLimit = v;
       changes.push(`кредитный лимит: был ${rub(c.creditLimit)}, стал ${rub(v)}`);
     }
   }
   if (patch.minOrder !== undefined) {
-    const v = nonNegInt(patch.minOrder, 'Минимальный заказ');
+    const v = moneyValue(patch.minOrder, 'Минимальный заказ', true);
     if (v !== c.minOrder) {
       next.minOrder = v;
       changes.push(`минимальный заказ: был ${rub(c.minOrder)}, стал ${rub(v)}`);
@@ -2896,7 +2900,7 @@ function settingsUpdate(
   }
   for (const k of ['minMarginPct', 'defaultDeferDays', 'deliveryFee', 'freeDeliveryFrom'] as const) {
     if (patch[k] === undefined) continue;
-    const v = nonNegInt(patch[k], k);
+    const v = k === 'deliveryFee' || k === 'freeDeliveryFrom' ? moneyValue(patch[k], k, true) : nonNegInt(patch[k], k);
     if (v !== s[k]) {
       next[k] = v;
       changes.push(
@@ -3061,6 +3065,7 @@ export const ops = {
   'price.set': priceSet,
   'promo.create': promoCreate,
   'promo.toggle': promoToggle,
+  'catalog.import': (db: DB, payload: unknown, ctx: OpCtx) => importCatalog(db, payload, ctx, productCreate),
   'product.create': productCreate,
   'product.update': productUpdate,
   'product.photo': productPhoto,

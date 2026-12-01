@@ -120,7 +120,7 @@ describe('§18: продажа коробок пересчитывается в 
     const p = productWhere(db, (x) => x.packs.some((k) => k.key === 'box' && k.qty === 12) && stockOf(db, x.id).warehouse.available >= 40);
     op('stock.transfer', { from: 'warehouse', to: 'shop', lines: [{ productId: p.id, qty: 36 }] }, WAREHOUSE);
     const shop0 = stockRow(db, p.id, 'shop')!.onHand;
-    const id = op('receipt.checkout', { lines: [{ productId: p.id, pack: 'box', packQty: 3 }], card: 36 * priceFor(db, p.id, { priceType: 'retail', date: T }).price }, SELLER).id!;
+    const id = op('receipt.checkout', { lines: [{ productId: p.id, pack: 'box', packQty: 3 }], card: 36 * priceFor(db, p.id, { priceType: 'retail', date: T, legacyReplay: true }).price }, SELLER).id!;
     expect(db.receipts.find((r) => r.id === id)!.lines[0].qty).toBe(36);
     expect(stockRow(db, p.id, 'shop')!.onHand).toBe(shop0 - 36);
   });
@@ -272,7 +272,7 @@ describe('§18: частичный возврат меняет остаток (�
     const { db, op } = fresh();
     const p = productWhere(db, (x) => (stockRow(db, x.id, 'shop')?.onHand ?? 0) >= 3 && x.retailPrice > 100);
     const shift = db.shifts.find((s) => !s.closedAt)!;
-    const price = priceFor(db, p.id, { priceType: 'retail', date: T }).price;
+    const price = priceFor(db, p.id, { priceType: 'retail', date: T, legacyReplay: true }).price;
     const rid = op('receipt.checkout', { lines: [{ productId: p.id, packQty: 3 }], cash: 3 * price }, SELLER).id!;
     const shop = stockRow(db, p.id, 'shop')!.onHand;
     const cash = shiftSummary(db, shift.id).expectedCash;
@@ -488,7 +488,7 @@ describe('лимит, просрочка и подтверждение влад�
 describe('скидки и наценка', () => {
   it('лимит скидки роли, основание, сочетание с акцией, минимальная наценка', () => {
     const { db, op } = fresh();
-    const p = productWhere(db, (x) => (stockRow(db, x.id, 'shop')?.onHand ?? 0) >= 2 && !priceFor(db, x.id, { priceType: 'retail', date: T }).promo && x.cost !== null);
+    const p = productWhere(db, (x) => (stockRow(db, x.id, 'shop')?.onHand ?? 0) >= 2 && !priceFor(db, x.id, { priceType: 'retail', date: T, legacyReplay: true }).promo && x.cost !== null);
     expect(() => op('receipt.checkout', { lines: [{ productId: p.id, packQty: 1, discountPct: 8, discountReason: 'Постоянный покупатель' }], cash: 100000 }, SELLER)).toThrow(/больше лимита роли «Продавец»/);
     expect(() => op('receipt.checkout', { lines: [{ productId: p.id, packQty: 1, discountPct: 5 }], cash: 100000 }, SELLER)).toThrow(/основание скидки/);
     const rid = op('receipt.checkout', { lines: [{ productId: p.id, packQty: 1, discountPct: 5, discountReason: 'Мятая коробка' }], cash: 100000 }, SELLER).id!;
@@ -496,9 +496,9 @@ describe('скидки и наценка', () => {
     expect(line.price).toBe(Math.round((p.retailPrice * 95) / 100));
     expect(line.discountReason).toBe('Мятая коробка');
     // акция Fairy 169 ₽ + ручная скидка выше лимита продавца
-    const fairy = db.products.find((x) => x.active && x.name.startsWith('Fairy') && x.volume === '450 мл' && priceFor(db, x.id, { priceType: 'retail', date: T }).promo && (stockRow(db, x.id, 'shop')?.onHand ?? 0) > 0);
+    const fairy = db.products.find((x) => x.active && x.name.startsWith('Fairy') && x.volume === '450 мл' && priceFor(db, x.id, { priceType: 'retail', date: T, legacyReplay: true }).promo && (stockRow(db, x.id, 'shop')?.onHand ?? 0) > 0);
     if (fairy) {
-      expect(priceFor(db, fairy.id, { priceType: 'retail', date: T }).price).toBe(169);
+      expect(priceFor(db, fairy.id, { priceType: 'retail', date: T, legacyReplay: true }).price).toBe(169);
       expect(() => op('receipt.checkout', { lines: [{ productId: fairy.id, packQty: 1, discountPct: 3, discountReason: 'Постоянный покупатель' }], cash: 1000 }, SELLER)).toThrow(/вместе с акцией/);
     }
     // наценка: менеджер со скидкой 10 % на товар с высокой себестоимостью
@@ -603,5 +603,33 @@ describe('ошибка не меняет базу', () => {
     const inRoute = db.visits.find((v) => v.date === T && v.repId === 'e-rasulova')!;
     expect(() => op('visit.plan', { repId: 'e-rasulova', clientId: inRoute.clientId, date: T, time: '17:30' }, 'e-rasulova')).toThrow(/уже в маршруте/);
     expect(JSON.stringify({ ...db, meta: null })).toBe(after1);
+  });
+});
+
+describe('Денежная точность и черновики каталога', () => {
+  it('сохраняет копейки и не включает товар без обеих цен', () => {
+    const { db, op } = fresh();
+    const id = op('product.create', { name: 'Импорт', brandId: db.brands[0].id, categoryId: db.categories[0].id, cost: 12.34, retailPrice: 0, wholesalePrice: 0, active: false }, OWNER).id!;
+    expect(db.products.find(p => p.id === id)).toMatchObject({ cost: 12.34, retailPrice: 0, active: false });
+    expect(() => op('product.update', { productId: id, patch: { active: true } }, OWNER)).toThrow('положительные');
+    op('product.update', { productId: id, patch: { active: true, retailPrice: 15.29, wholesalePrice: 14.01 } }, OWNER);
+    expect(db.products.find(p => p.id === id)).toMatchObject({ retailPrice: 15.29, wholesalePrice: 14.01, active: true });
+    for (const cost of [1.001, Infinity, NaN, Number.MAX_SAFE_INTEGER]) expect(() => op('product.update', { productId: id, patch: { cost } }, OWNER)).toThrow();
+  });
+
+  it('оплачивает дробную сумму без ложной переплаты и остатка долга', () => {
+    const { db, op } = fresh();
+    const p = productWhere(db, x => stockOf(db, x.id).warehouse.available >= 3);
+    db.promos = [];
+    op('product.update', { productId: p.id, patch: { retailPrice: 0.1, wholesalePrice: 0.1 } }, OWNER);
+    const clientId = newClient(op);
+    const id = op('order.create', { clientId, lines: [{ productId: p.id, packQty: 3 }], state: 'confirmed' }, MANAGER).id!;
+    const order = orderOf(db, id);
+    expect(order.total).toBe(0.3);
+    op('payment.client', { clientId, amount: 0.1, method: 'cash' }, OWNER);
+    op('payment.client', { clientId, amount: 0.2, method: 'cash' }, OWNER);
+    expect(orderPayment(db, order)).toMatchObject({ paid: 0.3, due: 0, state: 'paid' });
+    expect(checkInvariants(db)).toEqual([]);
+    expect(() => op('order.create', { clientId, lines: [{ productId: p.id, packQty: 1.5 }] }, OWNER)).toThrow();
   });
 });

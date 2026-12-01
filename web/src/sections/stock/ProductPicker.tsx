@@ -23,6 +23,7 @@ export function ProductPicker({
   filter,
   placeholder = 'Сканируйте штрихкод или найдите товар',
   autoFocus,
+  includeInactive = false,
   extra,
   hint,
 }: {
@@ -31,6 +32,7 @@ export function ProductPicker({
   filter?: (p: Product) => boolean;
   placeholder?: string;
   autoFocus?: boolean;
+  includeInactive?: boolean;
   /** дополнительный текст справа в подсказке */
   extra?: (p: Product) => string | null;
   /** метка для подсказок режима обучения: data-hint */
@@ -51,12 +53,12 @@ export function ProductPicker({
     const exact = barcodeIndex(db).get(s);
     if (exact && (!filter || filter(exact.p))) return [{ p: exact.p, pack: exact.pack, byBarcode: true }];
     // общий поиск: русские названия брендов, объём в любой записи, точное совпадение выше; короткие числа — не штрихкод
-    return searchProducts(db, s, { limit: 8, filter: (p) => p.active && (!filter || filter(p)) }).list.map((h) => {
+    return searchProducts(db, s, { limit: 8, filter: (p) => (p.active || includeInactive) && (!filter || filter(p)) }).list.map((h) => {
       const pk = h.pack ? h.p.packs.find((k) => k.key === h.pack) ?? h.p.packs[0] : h.p.packs[0];
       return { p: h.p, pack: pk, byBarcode: !!h.pack };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, db, version, filter]);
+  }, [q, db, version, filter, includeInactive]);
 
   useEffect(() => setHi(0), [q]);
 

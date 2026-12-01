@@ -1,3 +1,4 @@
+import { roundMoney } from './money';
 /* Общие расчёты для всех разделов. Результаты запоминаются по версии базы (db.meta.version):
    пока база не менялась, повторный вызов ничего не пересчитывает. */
 import type {
@@ -169,7 +170,7 @@ export interface PriceInfo {
 }
 
 /** Цена за штуку: берётся меньшая из цены по типу клиента и акционной. Ручная скидка — отдельно. */
-export function priceFor(db: DB, productId: ID, opts: { priceType: PriceType; date: ISODate }): PriceInfo {
+export function priceFor(db: DB, productId: ID, opts: { priceType: PriceType; date: ISODate; legacyReplay?: boolean }): PriceInfo {
   const p = get(db, 'products', productId);
   if (!p) return { base: 0, price: 0, promo: null };
   const base = opts.priceType === 'wholesale' ? p.wholesalePrice : p.retailPrice;
@@ -177,7 +178,7 @@ export function priceFor(db: DB, productId: ID, opts: { priceType: PriceType; da
   let promo: Promo | null = null;
   for (const pr of activePromos(db, opts.date)) {
     if (!promoApplies(db, pr, p, opts.priceType)) continue;
-    const v = pr.kind === 'percent' ? Math.round((base * (100 - pr.value)) / 100) : pr.value;
+    const v = pr.kind === 'percent' ? (opts.legacyReplay ? Math.round : roundMoney)((base * (100 - pr.value)) / 100) : pr.value;
     if (v < price) {
       price = v;
       promo = pr;
@@ -206,7 +207,7 @@ interface PayIdx {
 }
 
 const add = (m: Map<ID, number>, k: ID, v: number): void => {
-  m.set(k, (m.get(k) ?? 0) + v);
+  m.set(k, roundMoney((m.get(k) ?? 0) + v));
 };
 
 function payIdx(db: DB): PayIdx {
@@ -225,7 +226,7 @@ function payIdx(db: DB): PayIdx {
         let allocated = 0;
         for (const a of p.allocations) {
           if (!a.orderId) continue;
-          allocated += a.amount;
+          allocated = roundMoney(allocated + a.amount);
           if (p.status === 'posted') add(x.orderPaid, a.orderId, a.amount);
           else if (p.status === 'pending') add(x.orderPending, a.orderId, a.amount);
         }
@@ -234,7 +235,7 @@ function payIdx(db: DB): PayIdx {
         let allocated = 0;
         for (const a of p.allocations) {
           if (!a.orderId) continue;
-          allocated += a.amount;
+          allocated = roundMoney(allocated + a.amount);
           add(x.orderPaid, a.orderId, -a.amount);
         }
         if (p.clientId) add(x.clientUnallocated, p.clientId, -(p.amount - allocated));
@@ -242,7 +243,7 @@ function payIdx(db: DB): PayIdx {
         let allocated = 0;
         for (const a of p.allocations) {
           if (!a.purchaseId) continue;
-          allocated += a.amount;
+          allocated = roundMoney(allocated + a.amount);
           add(x.purchasePaid, a.purchaseId, a.amount);
         }
         if (p.supplierId) add(x.supplierUnallocated, p.supplierId, p.amount - allocated);
@@ -272,12 +273,12 @@ export function orderReturns(db: DB): Map<ID, OrderReturnInfo> {
       }
       const o = get(db, 'orders', r.orderId);
       for (const l of r.lines) {
-        x.amount += l.qty * l.price;
+        x.amount = roundMoney(x.amount + l.qty * l.price);
         x.byProduct.set(l.productId, (x.byProduct.get(l.productId) ?? 0) + l.qty);
         const ol = o?.lines.find((ln) => ln.productId === l.productId);
         if (ol && ol.cost !== null) {
-          x.cost += l.qty * ol.cost;
-          x.costKnownAmount += l.qty * l.price;
+          x.cost = roundMoney(x.cost + l.qty * ol.cost);
+          x.costKnownAmount = roundMoney(x.costKnownAmount + l.qty * l.price);
         }
       }
     }
@@ -300,24 +301,24 @@ export interface OrderPayment {
 export function orderShippedValue(order: Order): number {
   let s = 0;
   for (const l of order.lines) s += l.shipped * l.price;
-  return s;
+  return roundMoney(s);
 }
 
 export function orderPayment(db: DB, order: Order): OrderPayment {
   const pi = payIdx(db);
   const ret = orderReturns(db).get(order.id)?.amount ?? 0;
-  const shipped = Math.max(0, orderShippedValue(order) - ret);
+  const shipped = Math.max(0, roundMoney(orderShippedValue(order) - ret));
   const amount =
     order.state === 'cancelled' || order.state === 'draft'
       ? 0
       : order.state === 'closed'
         ? shipped
-        : Math.max(0, order.total - ret);
+        : Math.max(0, roundMoney(order.total - ret));
   const paid = pi.orderPaid.get(order.id) ?? 0;
   const pending = pi.orderPending.get(order.id) ?? 0;
-  const due = Math.max(0, amount - paid);
-  const debt = Math.max(0, shipped - paid);
-  const advance = Math.max(0, paid - shipped);
+  const due = Math.max(0, roundMoney(amount - paid));
+  const debt = Math.max(0, roundMoney(shipped - paid));
+  const advance = Math.max(0, roundMoney(paid - shipped));
   const t = db.meta.today;
   // доставка сейчас в состоянии «Неудачная попытка» — клиент товар не принял, просрочки нет (долг остаётся)
   const failedDelivery = order.deliveryId !== null && get(db, 'deliveries', order.deliveryId)?.state === 'failed';
@@ -373,13 +374,13 @@ export function clientBalances(db: DB): Map<ID, ClientBalance> {
     for (const o of db.orders) {
       const b = bal(o.clientId);
       const op = orderPayment(db, o);
-      b.debt += op.debt;
-      b.advance += op.advance;
+      b.debt = roundMoney(b.debt + op.debt);
+      b.advance = roundMoney(b.advance + op.advance);
       if (op.overdueDays > 0) {
-        b.overdue += op.debt;
+        b.overdue = roundMoney(b.overdue + op.debt);
         if (op.overdueDays > b.maxOverdueDays) b.maxOverdueDays = op.overdueDays;
       }
-      if (o.state === 'confirmed') b.openOrders += Math.max(0, op.amount - op.shipped - Math.max(0, op.paid - op.shipped));
+      if (o.state === 'confirmed') b.openOrders = roundMoney(b.openOrders + Math.max(0, op.amount - op.shipped - Math.max(0, op.paid - op.shipped)));
       if (o.state !== 'cancelled' && o.state !== 'draft') {
         b.ordersCount++;
         sums.set(o.clientId, (sums.get(o.clientId) ?? 0) + o.total);
@@ -397,10 +398,10 @@ export function clientBalances(db: DB): Map<ID, ClientBalance> {
     for (const [cid, v] of pi.clientPending) bal(cid).pending = v;
     for (const [cid, v] of pi.clientUnallocated) bal(cid).advance += v;
     for (const [cid, b] of m) {
-      b.advance = Math.max(0, b.advance);
+      b.advance = roundMoney(Math.max(0, b.advance));
       b.avgOrder = b.ordersCount ? Math.round((sums.get(cid) ?? 0) / b.ordersCount) : 0;
       // остаток лимита — та же формула, что при подтверждении заказа: лимит − долг − подтверждённые, но не отгруженные заказы
-      b.creditLeft = b.creditLimit > 0 ? b.creditLimit - b.debt - b.openOrders : 0;
+      b.creditLeft = b.creditLimit > 0 ? roundMoney(b.creditLimit - b.debt - b.openOrders) : 0;
     }
     return m;
   });
@@ -431,7 +432,7 @@ export function purchaseAccepted(db: DB, purchaseId: ID): number {
   if (!pu) return 0;
   let s = 0;
   for (const l of pu.lines) if (l.received !== null) s += (l.received - l.defect) * l.price;
-  return s;
+  return roundMoney(s);
 }
 
 export function purchasePaid(db: DB, purchaseId: ID): number {
@@ -448,16 +449,16 @@ export function supplierBalances(db: DB): Map<ID, SupplierBalance> {
       if (pu.state !== 'partial' && pu.state !== 'received') continue;
       const b = m.get(pu.supplierId);
       if (!b) continue;
-      const left = purchaseAccepted(db, pu.id) - (pi.purchasePaid.get(pu.id) ?? 0);
+      const left = roundMoney(purchaseAccepted(db, pu.id) - (pi.purchasePaid.get(pu.id) ?? 0));
       if (left <= 0) continue;
-      b.debt += left;
+      b.debt = roundMoney(b.debt + left);
       const due = pu.dueDate ?? t;
-      if (due < t) b.overdue += left;
+      if (due < t) b.overdue = roundMoney(b.overdue + left);
       b.upcoming.push({ purchaseId: pu.id, amount: left, dueDate: due });
     }
     for (const [sid, v] of pi.supplierUnallocated) {
       const b = m.get(sid);
-      if (b) b.advance += v;
+      if (b) b.advance = roundMoney(b.advance + v);
     }
     for (const b of m.values()) b.upcoming.sort((a, z) => (a.dueDate < z.dueDate ? -1 : a.dueDate > z.dueDate ? 1 : 0));
     return m;
@@ -477,16 +478,16 @@ export function accountBalances(db: DB): Record<AccountKey, number> {
     for (const p of db.payments) {
       if (p.status !== 'posted') continue;
       if (p.kind === 'transfer' && p.toAccount) {
-        b[p.account] -= p.amount;
-        b[p.toAccount] += p.amount;
-      } else if (p.direction === 'in') b[p.account] += p.amount;
-      else b[p.account] -= p.amount;
+        b[p.account] = roundMoney(b[p.account] - p.amount);
+        b[p.toAccount] = roundMoney(b[p.toAccount] + p.amount);
+      } else if (p.direction === 'in') b[p.account] = roundMoney(b[p.account] + p.amount);
+      else b[p.account] = roundMoney(b[p.account] - p.amount);
     }
     for (const s of db.shifts) {
       if (s.closedAt) continue;
       const sum = shiftSummary(db, s.id);
-      b.shop_cash += sum.cash;
-      b.bank += sum.card;
+      b.shop_cash = roundMoney(b.shop_cash + sum.cash);
+      b.bank = roundMoney(b.bank + sum.card);
     }
     return b;
   });
@@ -555,19 +556,19 @@ export function shiftSummary(db: DB, shiftId: ID): ShiftSummary {
     for (const r of receiptsByShift(db).get(shiftId) ?? []) {
       if (r.kind === 'sale') {
         receipts++;
-        total += r.total;
-        cash += r.cash - r.change;
-        card += r.card;
+        total = roundMoney(total + r.total);
+        cash = roundMoney(cash + r.cash - r.change);
+        card = roundMoney(card + r.card);
       } else {
         refundsCount++;
-        refunds += r.total;
-        cash -= r.cash;
-        card -= r.card;
+        refunds = roundMoney(refunds + r.total);
+        cash = roundMoney(cash - r.cash);
+        card = roundMoney(card - r.card);
       }
     }
     const opening = s?.openingCash ?? 0;
     const counted = s?.countedCash ?? null;
-    const expectedCash = opening + cash;
+    const expectedCash = roundMoney(opening + cash);
     return {
       receipts,
       total,
@@ -577,7 +578,7 @@ export function shiftSummary(db: DB, shiftId: ID): ShiftSummary {
       refundsCount,
       expectedCash,
       countedCash: counted,
-      difference: counted === null ? null : counted - expectedCash,
+      difference: counted === null ? null : roundMoney(counted - expectedCash),
     };
   });
 }

@@ -202,3 +202,30 @@ button.stock-feed-row:hover { background: var(--row-hover); }
 /* фото в строке остатков */
 .stock-name-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .stock-name-cell .product-photo { border-radius: 8px; }
+
+/* Пересчёт на планшете: название и ввод количества остаются видимыми вместе. */
+@media (max-width: 800px) {
+  .stock-count-sheet .table, .stock-count-sheet tbody { display: block; width: 100%; }
+  .stock-count-sheet thead { display: none; }
+  .stock-count-sheet tr { display: grid; grid-template-columns: 1fr 1fr; padding: 12px; border-bottom: 1px solid var(--line); }
+  .stock-count-sheet td { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; border: 0; min-width: 0; white-space: normal; }
+  .stock-count-sheet td:first-child { display: block; grid-column: 1 / -1; padding-bottom: 10px; }
+  .stock-count-sheet td:nth-child(2)::before { content: 'По учёту'; color: var(--muted); }
+  .stock-count-sheet td:nth-child(3)::before { content: 'Резерв'; color: var(--muted); }
+  .stock-count-sheet td:nth-child(3) { padding-left: 12px; }
+  .stock-count-sheet td:nth-child(4) { grid-column: 1 / -1; flex-wrap: wrap; }
+  .stock-count-sheet td:nth-child(4)::before { content: 'Насчитали'; color: var(--muted); }
+  .stock-count-sheet td:nth-child(5)::before { content: 'Разница'; color: var(--muted); }
+  .stock-count-sheet .stock-fact { min-height: 44px; }
+  .stock-count-sheet .stock-fact-eq { width: 100%; }
+}
+@media (max-width: 800px) {
+  .stock-count-sheet td:first-child { width: auto !important; padding-left: 0 !important; }
+  .stock-count-sheet .stock-doc-name { max-width: none; }
+  .stock-count-sheet .cell-sub { margin-bottom: 8px; }
+  .modal:has(.stock-doc-head.is-count) .modal-foot { flex-wrap: wrap; }
+  .modal:has(.stock-doc-head.is-count) .modal-foot .stock-doc-total { flex: 0 0 100%; }
+}
+@media (max-width: 800px) {
+  .stock-count-sheet td { height: auto; min-height: 32px; }
+}

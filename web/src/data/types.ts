@@ -57,7 +57,14 @@ export interface ProductGroup {
   categoryId: ID;
 }
 
+export interface CatalogSource {
+  key: string; file: string; row: number; date: string; supplier: string;
+  price: number | null; priceKind: 'purchase' | 'sale' | 'reference';
+  originalBarcode: string; availability: string; note: string; box: number;
+}
+
 export interface Product {
+  catalogSources?: CatalogSource[];
   id: ID;
   sku: string; // «БМ-01234»
   name: string; // полное имя: «Fairy Лимон, средство для посуды, 450 мл»

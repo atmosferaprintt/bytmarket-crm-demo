@@ -41,7 +41,6 @@ export function StockDocButtons({ open, extraMenu = [], primary = true }: { open
   const menu: MenuItem[] = [
     { label: 'Приход без закупки', icon: <PackagePlus />, onClick: () => open('income'), hidden: !can('income') || !receive },
     { label: 'Списание', icon: <Trash2 />, onClick: () => open('writeoff'), hidden: !can('writeoff') },
-    { label: 'Пересчёт', icon: <ClipboardCheck />, onClick: () => open('count'), hidden: !can('count') },
     ...extraMenu,
   ];
   return (
@@ -52,6 +51,7 @@ export function StockDocButtons({ open, extraMenu = [], primary = true }: { open
             Перемещение
           </Button>
         ) : null}
+        {can('count') ? <Button icon={<ClipboardCheck />} onClick={() => open('count')}>Указать количество</Button> : null}
         <MoreMenu items={menu} />
       </span>
       {receive ? (

@@ -899,7 +899,7 @@ export function simulate(input: SimInput): SimStats {
   /** Скидка на строку, если она в пределах лимита продавца и минимальной наценки. */
   const tryDiscount = (l: SaleLine, d: ISODate, pct: number, reason: string): boolean => {
     const p = get(db, 'products', l.productId)!;
-    const pi = priceFor(db, p.id, { priceType: 'retail', date: d });
+    const pi = priceFor(db, p.id, { priceType: 'retail', date: d, legacyReplay: true });
     const after = Math.round((pi.price * (100 - pct)) / 100);
     const floor = Math.round((pi.base * (100 - db.settings.discountLimits.seller)) / 100);
     if (after < floor || after >= pi.price) return false;
@@ -961,7 +961,7 @@ export function simulate(input: SimInput): SimStats {
     const regular = manualDiscount(lines, d);
     let total = 0;
     for (const l of lines) {
-      const pr = priceFor(db, l.productId, { priceType: 'retail', date: d }).price;
+      const pr = priceFor(db, l.productId, { priceType: 'retail', date: d, legacyReplay: true }).price;
       total += l.packQty * (l.discountPct ? Math.round((pr * (100 - l.discountPct)) / 100) : pr);
     }
     const card = rng.chance(0.5 + 0.03 * (+monthKey(d) - 8)) ? total : 0;

@@ -53,7 +53,7 @@ describe('цены и акции', () => {
     expect(activePromos(db, T).every((p) => p.start <= T && p.end >= T && p.active)).toBe(true);
     const powder = db.products.find((p) => p.categoryId === 'cat-laundry-powder' && p.active)!;
     const pp = priceFor(db, powder.id, { priceType: 'wholesale', date: T });
-    expect(pp.price).toBe(Math.round(powder.wholesalePrice * 0.9));
+    expect(pp.price).toBe(Math.round(powder.wholesalePrice * 90) / 100);
   });
 });
 
@@ -80,8 +80,8 @@ describe('деньги', () => {
         debt += p.debt;
         if (p.overdueDays > 0) overdue += p.debt;
       }
-      expect(b.debt).toBe(debt);
-      expect(b.overdue).toBe(overdue);
+      expect(b.debt).toBeCloseTo(debt, 2);
+      expect(b.overdue).toBeCloseTo(overdue, 2);
       expect(b.creditLeft).toBe(c.creditLimit > 0 ? c.creditLimit - debt - b.openOrders : 0);
     }
   });
@@ -120,7 +120,7 @@ describe('продажи', () => {
     }
     for (const r of db.returns) if (r.source === 'order' && r.at.slice(0, 10) >= from && r.at.slice(0, 10) <= to) wholesale -= r.amount;
     expect(s.wholesale).toBe(wholesale);
-    expect(s.revenue).toBe(s.retail + s.wholesale);
+    expect(s.revenue).toBeCloseTo(s.retail + s.wholesale, 2);
     expect(s.marginPct).toBeGreaterThan(15);
     expect(s.marginPct).toBeLessThan(40);
     expect(s.costKnownShare).toBeGreaterThan(0.9);

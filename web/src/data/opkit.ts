@@ -1,3 +1,4 @@
+import { roundMoney, validMoney } from './money';
 /* Общие детали операций: ошибка, роли, номера документов, журнал,
    единственная функция изменения остатков и расчёт цены строки. */
 import type {
@@ -60,6 +61,11 @@ export function posInt(v: unknown, label: string): number {
 export function nonNegInt(v: unknown, label: string): number {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) fail(`${label}: нужно целое число не меньше нуля`);
   return v;
+}
+
+export function moneyValue(v: unknown, label: string, allowZero = false): number {
+  if (!validMoney(v, allowZero)) fail(label + ': укажите сумму ' + (allowZero ? 'не меньше' : 'больше') + ' нуля, не более двух знаков после запятой');
+  return roundMoney(v);
 }
 
 export function text(v: unknown, label: string, required = true): string {
@@ -340,19 +346,19 @@ export function priceLines(db: DB, inputs: LineInput[], priceType: PriceType, ct
     if (!p.active) fail(`${shortName(p)} снят с продажи`);
     const pk = p.packs.find((x) => x.key === l.pack);
     if (!pk) fail(`${shortName(p)}: нет упаковки «${l.pack === 'box' ? 'коробка' : l.pack === 'pack' ? 'упаковка' : 'штука'}»`);
-    const pr = priceFor(db, p.id, { priceType, date: dayOf(ctx) });
+    const pr = priceFor(db, p.id, { priceType, date: dayOf(ctx), legacyReplay: ctx.legacyReplay });
     let price = pr.price;
     if (l.discountPct > 0) {
       if (!l.discountReason) fail(`Укажите основание скидки: ${shortName(p)}`);
       if (l.discountPct > limit) fail(`Скидка ${pct(l.discountPct)} больше лимита роли «${roleName}» — ${pct(limit)}`);
-      price = Math.round((pr.price * (100 - l.discountPct)) / 100);
-      const floor = Math.round((pr.base * (100 - limit)) / 100);
+      price = (ctx.legacyReplay ? Math.round : roundMoney)((pr.price * (100 - l.discountPct)) / 100);
+      const floor = (ctx.legacyReplay ? Math.round : roundMoney)((pr.base * (100 - limit)) / 100);
       if (price < floor) {
         const total = ((pr.base - price) / pr.base) * 100;
         fail(`${shortName(p)}: скидка вместе с акцией ${pct(total)} — больше лимита роли «${roleName}» ${pct(limit)}`);
       }
       if (p.cost !== null) {
-        const minPrice = Math.ceil((p.cost * (100 + minMargin)) / 100);
+        const minPrice = Math.ceil(p.cost * (100 + minMargin)) / 100;
         if (price < minPrice) {
           if (!isOwner) fail(`Цена ниже минимальной наценки: ${shortName(p)} — ${rub(price)}, минимум ${rub(minPrice)}`);
           info.push(`Цена ниже минимальной наценки — разрешено владельцем: ${shortName(p)}`);

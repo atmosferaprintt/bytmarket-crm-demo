@@ -43,7 +43,7 @@ export function CountModal({ onClose, preset }: { onClose: () => void; preset?: 
   const ix = indexes(db);
   const [location, setLocation] = useState<LocationKey>(preset?.location ?? 'warehouse');
   const [categoryId, setCategoryId] = useState<ID>(preset?.categoryId ?? '');
-  const [onlyStock, setOnlyStock] = useState(true);
+  const [onlyStock, setOnlyStock] = useState(false);
   const [extra, setExtra] = useState<ID[]>([]); // добавленные сканером вне категории
   const [fact, setFact] = useState<Record<ID, Fact>>({});
   const [askBig, setAskBig] = useState(false);
@@ -63,7 +63,7 @@ export function CountModal({ onClose, preset }: { onClose: () => void; preset?: 
       if (!fam.has(p.categoryId)) continue;
       const st = si.get(p.id)![location];
       if (onlyStock && st.onHand === 0 && st.reserved === 0) continue;
-      if (!p.active && st.onHand === 0) continue;
+      if (!p.active && !p.catalogSources?.length && st.onHand === 0) continue;
       list.push({ p, expected: st.onHand, reserved: st.reserved });
       seen.add(p.id);
     }
@@ -209,10 +209,10 @@ export function CountModal({ onClose, preset }: { onClose: () => void; preset?: 
     >
       <div className="stock-doc-head is-count" data-hint="stock.count-head">
         <Field label="Место">
-          <Select value={location} onChange={(e) => setLocation(e.target.value as LocationKey)} options={LOCATION_OPTIONS} />
+          <Select aria-label="Место пересчёта" value={location} onChange={(e) => setLocation(e.target.value as LocationKey)} options={LOCATION_OPTIONS} />
         </Field>
         <Field label="Категория">
-          <Select value={categoryId} placeholder="Выберите категорию" onChange={(e) => setCategoryId(e.target.value)} options={categoryOptions(db)} />
+          <Select aria-label="Категория пересчёта" value={categoryId} placeholder="Выберите категорию" onChange={(e) => setCategoryId(e.target.value)} options={categoryOptions(db)} />
         </Field>
         <div className="stock-count-only">
           <Checkbox checked={onlyStock} onChange={setOnlyStock}>
@@ -221,7 +221,7 @@ export function CountModal({ onClose, preset }: { onClose: () => void; preset?: 
         </div>
       </div>
 
-      {categoryId ? <ProductPicker autoFocus location={location} onPick={(p, pk) => scan(p, pk.qty)} placeholder="Сканируйте товар — прибавим к факту" hint="stock.count-scan" /> : null}
+      {categoryId ? <ProductPicker autoFocus includeInactive location={location} onPick={(p, pk) => scan(p, pk.qty)} placeholder="Сканируйте товар — прибавим к факту" hint="stock.count-scan" /> : null}
 
       {!categoryId ? (
         <div className="stock-doc-empty">
