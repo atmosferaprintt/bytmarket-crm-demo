@@ -2863,6 +2863,25 @@ function settingsUpdate(
       }
     }
   }
+  if (patch.documentStyle !== undefined) {
+    const style = obj(patch.documentStyle);
+    const bounded = (key: string, min: number, max: number): number => {
+      const value = style[key];
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) fail(`Оформление документов: ${key} от ${min} до ${max}`);
+      return value;
+    };
+    const font = oneOf(style.font, ['serif', 'sans'] as const, 'Шрифт документа');
+    const fontSize = bounded('fontSize', 9, 14);
+    const titleSize = bounded('titleSize', 14, 24);
+    const borderWidth = bounded('borderWidth', 0.1, 1);
+    if (typeof style.borders !== 'boolean') fail('Оформление документов: неверное значение границ');
+    if (typeof style.borderColor !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(style.borderColor)) fail('Оформление документов: цвет границ в формате #RRGGBB');
+    const documentStyle: NonNullable<Settings['documentStyle']> = { font, fontSize, titleSize, borders: style.borders, borderWidth, borderColor: style.borderColor };
+    if (!s.documentStyle || (Object.keys(documentStyle) as (keyof typeof documentStyle)[]).some(k => documentStyle[k] !== s.documentStyle![k])) {
+      next.documentStyle = documentStyle;
+      changes.push('оформление документов');
+    }
+  }
   if (patch.discountLimits !== undefined) {
     const d = obj(patch.discountLimits);
     for (const k of Object.keys(s.discountLimits) as RoleKey[]) {

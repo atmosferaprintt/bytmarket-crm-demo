@@ -1,29 +1,40 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Copy, Download, Share2 } from 'lucide-react';
 import type { Order } from '../../data/types';
-import { useDB, useDBVersion } from '../../data/store';
+import { dispatchAsync, useDB, useDBVersion } from '../../data/store';
 import { Button, Modal, Notice, fmt } from '../../ui';
 import { orderDocument, type DocumentKind } from './orderDocument';
 import { rublesInWords } from './lib';
 import './order-document.css';
+import { resolvedDocumentStyle, type DocumentStyle } from './documentStyle';
+import { DocumentStyleEditor } from './DocumentStyleEditor';
+import { useSession } from '../../roles/session';
 
 export function OrderDocumentModal({kind,order,onDone}:{kind:DocumentKind;order:Order;onDone:()=>void}){
  const db=useDB(),version=useDBVersion();
+ const {me,role}=useSession();
+ const [style,setStyle]=useState<DocumentStyle>(()=>resolvedDocumentStyle(db.settings.documentStyle));
+ const [saving,setSaving]=useState(false);
+ const dirty=JSON.stringify(style)!==JSON.stringify(resolvedDocumentStyle(db.settings.documentStyle));
  const doc=useMemo(()=>orderDocument(db,order,kind),[db,version,order,kind]);
  const [file,setFile]=useState<File|null>(null),[error,setError]=useState(''),[message,setMessage]=useState('');
  const [generation,setGeneration]=useState(0);
- useEffect(()=>{let active=true;setFile(null);setError('');import('./documentPdf').then(m=>m.documentPdf(doc)).then(blob=>{if(active)setFile(new File([blob],`${kind==='invoice'?'Счёт':'Накладная'}-${doc.number}.pdf`,{type:'application/pdf'}));}).catch(()=>{if(active)setError('Не удалось сформировать PDF. Проверьте соединение и повторите.');});return()=>{active=false;};},[doc,kind,generation]);
+ useEffect(()=>{let active=true;setFile(null);setError('');import('./documentPdf').then(m=>m.documentPdf(doc,style)).then(blob=>{if(active)setFile(new File([blob],`${kind==='invoice'?'Счёт':'Накладная'}-${doc.number}.pdf`,{type:'application/pdf'}));}).catch(()=>{if(active)setError('Не удалось сформировать PDF. Проверьте соединение и повторите.');});return()=>{active=false;};},[doc,kind,generation,style]);
  const download=()=>{if(!file)return;const url=URL.createObjectURL(file);const a=document.createElement('a');a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);setMessage('PDF скачан. Его можно прикрепить в мессенджере или письме.');};
  const shareable=!!file&&!!navigator.canShare?.({files:[file]});
  const share=async()=>{if(!file)return;try{await navigator.share({files:[file],title:`${doc.title} № ${doc.number}`});setMessage('Документ передан в меню отправки устройства.');}catch(e){if((e as Error).name!=='AbortError')setError('Не удалось открыть отправку. Скачайте PDF и прикрепите его вручную.');}};
+ const updateStyle=(s:DocumentStyle)=>{setFile(null);setStyle(s);setMessage('');};
+ const saveStyle=async()=>{if(saving)return;setSaving(true);const r=await dispatchAsync('settings.update',{patch:{documentStyle:style}},me.id);setSaving(false);if(r.ok)setMessage('Оформление сохранено для следующих счетов и накладных.');else setError(r.error);};
+ const paperStyle={'--doc-font':style.font==='sans'?'DocumentSans':'DocumentSerif','--doc-size':style.fontSize+'pt','--doc-title':style.titleSize+'pt','--doc-border':style.borders?style.borderWidth+'mm solid '+style.borderColor:'none'} as CSSProperties;
  const c=doc.company;
  const copy=async()=>{try{await navigator.clipboard.writeText([c.legalName||c.name,`ИНН ${c.inn}`,c.address,c.bank,`БИК ${c.bik??''}`,`Корр. счёт ${c.correspondentAccount??''}`,`Р/с ${c.account}`,`Назначение: оплата по счёту № ${doc.number}`].join('\n'));setMessage('Реквизиты скопированы. Вставьте их в сообщение клиенту.');}catch{setError('Копирование недоступно. Реквизиты можно скопировать из предпросмотра.');}};
  return <Modal wide title={`${doc.title} № ${doc.number}`} sub={`Получатель документа: ${doc.buyer}`} onClose={onDone} footer={<div className="order-doc-footer"><Button onClick={onDone}>Закрыть</Button>{kind==='invoice'?<Button icon={<Copy/>} onClick={copy}>Копировать реквизиты</Button>:null}{shareable?<Button icon={<Share2/>} onClick={share}>Отправить PDF</Button>:null}<Button variant="primary" icon={<Download/>} onClick={download} disabled={!file}>{file?'Скачать PDF':'Готовим PDF…'}</Button></div>}>
+ {role==='owner'?<DocumentStyleEditor value={style} onChange={updateStyle} onSave={saveStyle} busy={saving} dirty={dirty}/>:null}
  {doc.warnings.map(w=><Notice key={w} tone="warn">{w}</Notice>)}
  {error?<Notice tone="bad">{error} <Button size="sm" onClick={()=>setGeneration(v=>v+1)}>Повторить</Button></Notice>:null}
  {message?<div role="status"><Notice tone="ok">{message}</Notice></div>:null}
  <p className="muted t-13">{shareable?'Отправьте файл через меню устройства или скачайте его.':'Скачайте PDF и прикрепите его в WhatsApp, MAX или письме. Прямая отправка из CRM пока не подключена.'} Создание документа не отмечает оплату и не списывает товар.</p>
- <div className="order-doc-scroll"><article className="order-doc-paper">
+ <div className="order-doc-scroll"><article className="order-doc-paper" style={paperStyle}>
  {kind==='invoice'?<table className="order-doc-bank"><tbody><tr><td rowSpan={2}>{c.bank}<small>Банк получателя</small></td><td>БИК</td><td>{c.bik}</td></tr><tr><td>Корр. счёт</td><td>{c.correspondentAccount}</td></tr><tr><td>ИНН {c.inn}{c.kpp?` · КПП ${c.kpp}`:''}<br/>{c.legalName||c.name}<small>Получатель</small></td><td>Р/с</td><td>{c.account}</td></tr></tbody></table>:null}
  <h2>{doc.title} № {doc.number} от {fmt.date(doc.date,{year:true})}</h2>
  <p><b>Поставщик:</b> {c.legalName||c.name}{c.inn?`, ИНН ${c.inn}`:''}{c.address?`, ${c.address}`:''}</p>

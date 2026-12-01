@@ -662,6 +662,7 @@ export interface AuditEntry {
 
 /* ---------- настройки ---------- */
 export interface Settings {
+  documentStyle?: { font: 'serif' | 'sans'; fontSize: number; titleSize: number; borders: boolean; borderWidth: number; borderColor: string };
   company: { name: string; legalName: string; inn: string; address: string; phone: string; bank: string; account: string; bik?: string; correspondentAccount?: string; kpp?: string };
   discountLimits: Record<RoleKey, number>; // максимальная ручная скидка, %
   minMarginPct: number; // минимальная допустимая наценка над себестоимостью, %
