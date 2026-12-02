@@ -52,9 +52,9 @@ export function getRemoteDB(): DB {
   return snapshot.db;
 }
 class HttpError extends Error { constructor(public code: number, message: string, public body?: Partial<Snapshot>) { super(message); } }
-async function request(path: string, body?: unknown): Promise<any> {
+async function request(path: string, body?: unknown, timeoutMs = 15000): Promise<any> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`/api/${path}`, {
       method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
@@ -196,4 +196,11 @@ export async function updateAccount(input: { login: string; currentPassword: str
   if (sending || pending) throw new Error('Дождитесь сохранения предыдущего действия');
   const result: Session = await request('account', input);
   csrfToken = result.csrfToken || '';
+}
+
+export type InvoiceExtract = { text: string; rows: { name: string; barcode?: string; quantity?: number; price?: number }[]; warnings: string[] };
+export async function extractInvoiceFile(file: File): Promise<InvoiceExtract> {
+  if (file.size > 10 * 1024 * 1024) throw new Error('Файл должен быть не больше 10 МБ');
+  const base64 = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.onerror = () => reject(new Error('Не удалось прочитать файл')); reader.readAsDataURL(file); });
+  return request('invoice-extract', { name: file.name, base64 }, 90000);
 }

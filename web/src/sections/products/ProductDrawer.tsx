@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { CalendarClock, ImageOff, ImagePlus, ListChecks, Pencil, Power, Tag } from 'lucide-react';
+import { CalendarClock, ClipboardCheck, ImageOff, ImagePlus, ListChecks, Pencil, Power, Tag } from 'lucide-react';
 import { ProductPhoto } from '../../shell/ProductPhoto';
 import type { EntityDrawerProps } from '../../shell/entities';
 import { EntityLink, useOpenEntity } from '../../shell/entities';
@@ -36,6 +36,8 @@ import {
 import { Bars, Block, FromTo, PriceCell, PromoChip, PromoPriceChip, Qty, StockChip, Tiles, type BarDatum } from './bits';
 import ProductForm from './ProductForm';
 import PriceModal from './PriceModal';
+import { CountModal } from '../stock/CountModal';
+import './products.css';
 
 type TabKey = 'main' | 'prices' | 'stock' | 'moves' | 'sales';
 
@@ -48,6 +50,7 @@ export default function EntityDrawer({ id, onClose }: EntityDrawerProps) {
   const [tab, setTab] = useState<TabKey>('main');
   const [editing, setEditing] = useState(false);
   const [pricing, setPricing] = useState(false);
+  const [counting, setCounting] = useState(false);
   const [task, setTask] = useState(false);
   const row = useMemo(() => catalogRow(db, id), [db, version, id]);
   const phone = useIsPhone();
@@ -77,6 +80,7 @@ export default function EntityDrawer({ id, onClose }: EntityDrawerProps) {
 
   const canEdit = can('editCatalog');
   const canPrice = can('editPrices');
+  const canCount = can('count');
   const toggleActive = async () => {
     const r = await dispatch('product.update', { productId: p.id, patch: { active: !p.active } }, me.id);
     if (!r.ok) return toast(r.error, 'error');
@@ -103,7 +107,7 @@ export default function EntityDrawer({ id, onClose }: EntityDrawerProps) {
   };
 
   const footer =
-    canEdit || canPrice ? (
+    canEdit || canPrice || canCount ? (
       <>
         {canEdit ? (
           <Button icon={<Pencil />} onClick={() => setEditing(true)} data-hint="products.card-edit">
@@ -113,6 +117,11 @@ export default function EntityDrawer({ id, onClose }: EntityDrawerProps) {
         {canPrice ? (
           <Button icon={<Tag />} onClick={() => setPricing(true)} data-hint="products.card-price">
             Изменить цену
+          </Button>
+        ) : null}
+        {canCount ? (
+          <Button icon={<ClipboardCheck />} onClick={() => setCounting(true)}>
+            Указать количество
           </Button>
         ) : null}
         <MoreMenu
@@ -168,6 +177,7 @@ export default function EntityDrawer({ id, onClose }: EntityDrawerProps) {
       </Drawer>
       {editing ? <ProductForm product={p} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} /> : null}
       {pricing ? <PriceModal product={p} onClose={() => setPricing(false)} /> : null}
+      {counting ? <CountModal preset={{ productId: p.id }} onClose={() => setCounting(false)} /> : null}
       {task ? <TaskModal link={{ type: 'product', id: p.id }} defaultTitle={`Проверить товар ${p.sku}`} onClose={() => setTask(false)} /> : null}
     </>
   );
@@ -265,7 +275,7 @@ function MainTab({ row, mode }: { row: CatalogRow; mode: CatalogMode }) {
   return (
     <>
       {role === 'owner' && p.catalogSources?.length ? <Block title="Данные из файлов">
-        {!p.active && p.retailPrice === 0 ? <p className="muted">Карточка подготовлена. Укажите цену продажи и включите товар в продажу. Количество можно внести на складе кнопкой «Указать количество».</p> : null}
+        {!p.active && p.retailPrice === 0 ? <p className="muted">Карточка подготовлена. Укажите цену продажи и включите товар в продажу. Количество можно внести кнопкой «Указать количество» в этой карточке или на складе.</p> : null}
         {p.catalogSources.map(source => <div key={source.key} style={{ marginBottom: 12 }}>
           <div className="w-600">{source.supplier} · {source.date.split('-').reverse().join('.')}</div>
           <div className="muted">{source.file}, строка {source.row}</div>

@@ -1,0 +1,10 @@
+.invoice-upload { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.invoice-text { white-space:pre-wrap; overflow-wrap:anywhere; max-height:240px; overflow:auto; font:inherit; font-size:13px; }
+.invoice-head { display:grid; grid-template-columns:2fr 1fr 1fr 1fr; gap:12px; }
+.invoice-rows { display:flex; flex-direction:column; }
+.invoice-line { display:grid; grid-template-columns:minmax(190px,1fr) 120px 130px 110px 40px; align-items:end; gap:12px; padding:16px 0; border-bottom:1px solid var(--line,#e3e8ef); }
+.invoice-product { min-width:0; }
+.invoice-product .btn { white-space:normal; height:auto; min-height:36px; text-align:left; margin-top:6px; }
+.invoice-pick { display:flex; flex-direction:column; gap:12px; padding:16px; background:var(--bg,#f3f6fa); border-radius:12px; }
+@media(max-width:850px) { .invoice-line { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 40px; } .invoice-product { grid-column:1/-1; } .invoice-line>.num { grid-column:1/3; } .invoice-head { grid-template-columns:1fr 1fr; } }
+@media(max-width:480px) { .invoice-head { grid-template-columns:1fr; } }

@@ -35,7 +35,7 @@ const boxOf = (p: Product) => {
   return b.qty > 1 ? b : null;
 };
 
-export function CountModal({ onClose, preset }: { onClose: () => void; preset?: { location?: LocationKey; categoryId?: ID } }) {
+export function CountModal({ onClose, preset }: { onClose: () => void; preset?: { location?: LocationKey; categoryId?: ID; productId?: ID } }) {
   const db = useDB();
   const version = useDBVersion();
   const { me, can } = useSession();
@@ -44,7 +44,7 @@ export function CountModal({ onClose, preset }: { onClose: () => void; preset?: 
   const [location, setLocation] = useState<LocationKey>(preset?.location ?? 'warehouse');
   const [categoryId, setCategoryId] = useState<ID>(preset?.categoryId ?? '');
   const [onlyStock, setOnlyStock] = useState(false);
-  const [extra, setExtra] = useState<ID[]>([]); // добавленные сканером вне категории
+  const [extra, setExtra] = useState<ID[]>(() => preset?.productId ? [preset.productId] : []);
   const [fact, setFact] = useState<Record<ID, Fact>>({});
   const [askBig, setAskBig] = useState(false);
   const [bigReason, setBigReason] = useState<Record<ID, string>>({});
@@ -54,8 +54,7 @@ export function CountModal({ onClose, preset }: { onClose: () => void; preset?: 
   const tableRef = useRef<HTMLDivElement>(null);
 
   const sheet = useMemo<SheetRow[]>(() => {
-    if (!categoryId) return [];
-    const fam = categoryFamily(db, categoryId);
+    const fam = categoryId ? categoryFamily(db, categoryId) : new Set<ID>();
     const si = stockIndex(db);
     const list: SheetRow[] = [];
     const seen = new Set<ID>();
@@ -81,8 +80,14 @@ export function CountModal({ onClose, preset }: { onClose: () => void; preset?: 
 
   useEffect(() => {
     setFact({});
-    setExtra([]);
+    setBigReason({});
+    setAskBig(false);
+    setError(null);
   }, [categoryId, location]);
+
+  useEffect(() => {
+    setExtra(preset?.productId ? [preset.productId] : []);
+  }, [categoryId, preset?.productId]);
 
   useEffect(() => {
     if (!flash) return;
@@ -106,6 +111,11 @@ export function CountModal({ onClose, preset }: { onClose: () => void; preset?: 
   const changed = diffs.filter((x) => x.d !== 0).length;
   const underReserve = diffs.filter((x) => x.f < x.r.reserved);
   const diffCost = diffs.reduce((s, x) => s + x.d * (x.r.p.cost ?? 0), 0);
+
+  const addProduct = (p: Product) => {
+    setExtra((ids) => ids.includes(p.id) ? ids : [...ids, p.id]);
+    setFlash(p.id);
+  };
 
   // скан коробки прибавляет коробку, скан штуки или упаковки — штуки
   const scan = (p: Product, qty: number) => {
@@ -177,7 +187,7 @@ export function CountModal({ onClose, preset }: { onClose: () => void; preset?: 
   return (
     <Modal
       wide
-      title="Пересчёт"
+      title={preset?.productId ? 'Указать количество' : 'Пересчёт'}
       onClose={onClose}
       footer={
         <>
@@ -212,7 +222,7 @@ export function CountModal({ onClose, preset }: { onClose: () => void; preset?: 
           <Select aria-label="Место пересчёта" value={location} onChange={(e) => setLocation(e.target.value as LocationKey)} options={LOCATION_OPTIONS} />
         </Field>
         <Field label="Категория">
-          <Select aria-label="Категория пересчёта" value={categoryId} placeholder="Выберите категорию" onChange={(e) => setCategoryId(e.target.value)} options={categoryOptions(db)} />
+          <Select aria-label="Категория пересчёта" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} options={[{ value: '', label: 'Выборочно по товарам' }, ...categoryOptions(db)]} />
         </Field>
         <div className="stock-count-only">
           <Checkbox checked={onlyStock} onChange={setOnlyStock}>
@@ -221,12 +231,13 @@ export function CountModal({ onClose, preset }: { onClose: () => void; preset?: 
         </div>
       </div>
 
-      {categoryId ? <ProductPicker autoFocus includeInactive location={location} onPick={(p, pk) => scan(p, pk.qty)} placeholder="Сканируйте товар — прибавим к факту" hint="stock.count-scan" /> : null}
+      <ProductPicker autoFocus={!preset?.productId} includeInactive location={location} onPick={(p, pk, match) => match.byBarcode ? scan(p, pk.qty) : addProduct(p)} placeholder="Название, артикул или штрихкод товара" hint="stock.count-scan" />
+      <div className="t-13 ink-2">Введите фактическое количество в выбранном месте. Поиск добавляет товар в список, скан штрихкода прибавляет упаковку к факту. Остатки изменятся только после проведения.</div>
 
-      {!categoryId ? (
+      {!categoryId && sheet.length === 0 ? (
         <div className="stock-doc-empty">
-          <EmptyState icon={<ClipboardCheck />} title="Выберите место и категорию">
-            Покажем лист пересчёта: сколько по учёту, сколько насчитали и разницу
+          <EmptyState icon={<ClipboardCheck />} title="Найдите товар или выберите категорию">
+            Можно указать количество одного товара, в том числе снятого с продажи. Категория нужна только для пересчёта всей группы
           </EmptyState>
         </div>
       ) : sheet.length === 0 ? (

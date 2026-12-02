@@ -45,7 +45,7 @@ export function StockDocButtons({ open, extraMenu = [], primary = true }: { open
   ];
   return (
     <>
-      <span className="row" data-hint="stock.docs">
+      <span className="row" style={{ flexWrap: 'wrap' }} data-hint="stock.docs">
         {can('transfer') ? (
           <Button icon={<ArrowLeftRight />} onClick={() => open('transfer')}>
             Перемещение

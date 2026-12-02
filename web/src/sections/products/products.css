@@ -1,4 +1,5 @@
 /* Раздел «Товары». Только токены из ui/tokens.css, классы с префиксом prd-. */
+.drawer:has(.prd-drawer-head) .drawer-foot { flex-wrap: wrap; }
 
 /* ---------- таблица каталога ---------- */
 .prd-name { display: block; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ink); }

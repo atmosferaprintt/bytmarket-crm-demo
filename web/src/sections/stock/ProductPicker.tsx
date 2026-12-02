@@ -27,7 +27,7 @@ export function ProductPicker({
   extra,
   hint,
 }: {
-  onPick: (p: Product, pack: Pack) => void;
+  onPick: (p: Product, pack: Pack, match: { byBarcode: boolean }) => void;
   location?: LocationKey | null;
   filter?: (p: Product) => boolean;
   placeholder?: string;
@@ -81,7 +81,7 @@ export function ProductPicker({
   }, [open]);
 
   const pick = (m: Match) => {
-    onPick(m.p, m.pack);
+    onPick(m.p, m.pack, { byBarcode: m.byBarcode });
     setQ('');
     setError(null);
     setOpen(false);

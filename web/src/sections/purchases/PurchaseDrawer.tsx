@@ -53,6 +53,7 @@ export default function EntityDrawer({ id, onClose, initialMode = 'view' }: Enti
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [error]);
+  const [receiving, setReceiving] = useState(false);
   const [pay, setPay] = useState(false);
   const pu = get(db, 'purchases', id);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -89,11 +90,14 @@ export default function EntityDrawer({ id, onClose, initialMode = 'view' }: Enti
   const emptyLines = rRows.filter((x) => x.now === null && x.wait > 0).length;
 
   const submitReceive = async () => {
+    if (receiving) return;
     setError(null);
     setTried(true);
     const err = recvError(rRows, final);
     if (err) return setError(err);
+    setReceiving(true);
     const r = await act('purchase.receive', { purchaseId: pu.id, lines: recvPayload(rRows, final), final }, me.id);
+    setReceiving(false);
     if (!r.ok) return setError(r.error);
     toast(r.info ? `Приёмка проведена: ${r.info}` : 'Приёмка проведена');
     setRecv({});
@@ -176,7 +180,7 @@ export default function EntityDrawer({ id, onClose, initialMode = 'view' }: Enti
         <Button variant="ghost" onClick={() => setMode('view')}>
           Отмена
         </Button>
-        <Button variant="primary" icon={<PackageCheck />} onClick={submitReceive} data-hint="purchases.recv-post">
+        <Button variant="primary" icon={<PackageCheck />} onClick={submitReceive} loading={receiving} data-hint="purchases.recv-post">
           Провести приёмку
         </Button>
       </>

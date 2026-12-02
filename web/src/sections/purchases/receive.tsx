@@ -113,6 +113,8 @@ export function ReceiveBody({
   const [scanError, setScanError] = useState<string | null>(null);
   const [flash, setFlash] = useState<ID | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
+  const scanned = useRef<Record<ID, number>>({});
+  for (const row of rows) scanned.current[row.l.productId] = row.now ?? 0;
   const prevTotal = pu.lines.reduce((z, l) => z + (l.received ?? 0), 0);
   const filled = rows.filter((x) => x.now !== null).length;
 
@@ -128,8 +130,11 @@ export function ReceiveBody({
   const scan = (p: Product, packQty: number) => {
     const x = rows.find((r) => r.l.productId === p.id);
     if (!x) return setScanError(`${p.name} нет в закупке № ${pu.number}. Если его привезли сверх заказа — оформите ручной приход`);
+    const next = (scanned.current[p.id] ?? 0) + packQty;
+    if (next > x.wait) return setScanError(`${p.name}: по накладной осталось ${Math.max(0, x.wait - (scanned.current[p.id] ?? 0))} шт. Лишний скан не учтён. Проверьте упаковку или внесите излишек вручную с причиной.`);
     setScanError(null);
-    patch(p.id, split((x.now ?? 0) + packQty, x.bs));
+    scanned.current[p.id] = next;
+    patch(p.id, split(next, x.bs));
     setFlash(p.id);
   };
 
@@ -141,7 +146,7 @@ export function ReceiveBody({
       </Notice>
       <div className="pur-recv-tools">
         <div className="grow" style={{ minWidth: 0 }}>
-          <ProductPicker autoFocus hint="purchases.recv-scan" onPick={(p, pk) => scan(p, pk.qty)} placeholder="Сканируйте коробку или штуку — прибавим к «Пришло»" extra={(p) => (pu.lines.some((l) => l.productId === p.id) ? 'в закупке' : 'нет в закупке')} />
+          <ProductPicker autoFocus includeInactive hint="purchases.recv-scan" onPick={(p, pk) => scan(p, pk.qty)} placeholder="Сканируйте коробку или штуку — прибавим к «Пришло»" extra={(p) => (pu.lines.some((l) => l.productId === p.id) ? 'в закупке' : 'нет в закупке')} />
         </div>
         <Button
           icon={<CheckCheck />}
@@ -154,6 +159,7 @@ export function ReceiveBody({
           Всё сходится
         </Button>
       </div>
+      <div className="t-13">По накладной: <b>{fmt.qty(rows.reduce((sum, row) => sum + row.wait, 0))}</b> · Внесено: <b>{fmt.qty(rows.reduce((sum, row) => sum + (row.now ?? 0), 0))}</b> · Осталось: <b>{fmt.qty(rows.reduce((sum, row) => sum + Math.max(0, row.wait - (row.now ?? 0)), 0))}</b></div>
       {scanError ? <Notice tone="bad">{scanError}</Notice> : null}
 
       <section className="card is-flush">

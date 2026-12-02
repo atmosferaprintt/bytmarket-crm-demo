@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { gzip as gzipCallback } from 'node:zlib';
 import { promisify } from 'node:util';
+import { extractInvoice } from './invoice-extract.mjs';
 import { openDatabase } from './database.mjs';
 import { token, digest, checkPassword, hashPassword } from './auth.mjs';
 
@@ -20,11 +21,11 @@ function acceptsGzip(header) {
 }
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ico': 'image/x-icon' };
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
-async function body(req) {
+async function body(req, limit = MAX_BODY) {
   if (!String(req.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) throw new HttpError(415, 'Нужен JSON');
-  if (Number(req.headers['content-length'] ?? 0) > MAX_BODY) throw new HttpError(413, 'Запрос слишком большой');
+  if (Number(req.headers['content-length'] ?? 0) > limit) throw new HttpError(413, 'Запрос слишком большой');
   const chunks = []; let length = 0;
-  for await (const chunk of req) { length += chunk.length; if (length > MAX_BODY) throw new HttpError(413, 'Запрос слишком большой'); chunks.push(chunk); }
+  for await (const chunk of req) { length += chunk.length; if (length > limit) throw new HttpError(413, 'Запрос слишком большой'); chunks.push(chunk); }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new HttpError(400, 'Некорректный JSON'); }
 }
 
@@ -104,6 +105,12 @@ export async function createApp(config) {
           db.sql.prepare('DELETE FROM sessions WHERE token_hash=?').run(s.token_hash);
           return await send(req, res, 200, { authenticated: false }, { 'Set-Cookie': cookie('', 0) });
         }
+        if (pathname === '/api/invoice-extract' && req.method === 'POST') {
+          if (s.actor_id !== 'owner') throw new HttpError(403, 'Доступно только владельцу');
+          const input = await body(req, 15 * 1024 * 1024);
+          try { return await send(req, res, 200, await extractInvoice(input)); }
+          catch (error) { throw new HttpError(error.status || 422, error.message || 'Не удалось прочитать файл'); }
+        }
         if (pathname === '/api/account' && req.method === 'POST') {
           if (s.actor_id !== 'owner') throw new HttpError(403, 'Доступно только владельцу');
           const input = await body(req);
@@ -160,7 +167,7 @@ export async function createApp(config) {
       else res.destroy();
     }
   });
-  server.requestTimeout = 15000;
+  server.requestTimeout = 90000;
   server.headersTimeout = 10000;
   return {
     server,

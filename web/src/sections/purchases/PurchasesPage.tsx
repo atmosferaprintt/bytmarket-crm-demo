@@ -8,6 +8,7 @@ import { PageHeader } from '../../shell/PageHeader';
 import { useOpenEntity } from '../../shell/entities';
 import { Button, Chip, DataTable, EmptyState, Kpi, Segmented, Select, StatusChip, PURCHASE_STATE, fmt, overdueStatus, type Column } from '../../ui';
 import { purchaseRows, type PurchaseRow } from './calc';
+import { InvoiceImportModal } from './InvoiceImportModal';
 import { NewPurchaseModal } from './NewPurchaseModal';
 import { usePurchaseCounts } from './counts';
 
@@ -20,6 +21,7 @@ export default function PurchasesPage() {
   const seeCost = can('seeCost');
   const open = useOpenEntity();
   const counts = usePurchaseCounts();
+  const [importing, setImporting] = useState(false);
   const [creating, setCreating] = useState(false);
   const [sid, setSid] = useState('');
   const [flt, setFlt] = useState<F>('all');
@@ -155,9 +157,10 @@ export default function PurchasesPage() {
         counts={counts}
         actions={
           can('createPurchase') ? (
-            <Button variant="primary" icon={<Plus />} onClick={() => setCreating(true)} data-hint="purchases.new">
+            <><Button variant="primary" onClick={() => setImporting(true)}>Загрузить накладную</Button>
+            <Button icon={<Plus />} onClick={() => setCreating(true)} data-hint="purchases.new">
               Новая закупка
-            </Button>
+            </Button></>
           ) : null
         }
       />
@@ -199,6 +202,7 @@ export default function PurchasesPage() {
         empty={<EmptyState title="Закупок нет">Снимите отбор или выберите другого поставщика</EmptyState>}
       />
       </div>
+      {importing ? <InvoiceImportModal onClose={() => setImporting(false)} /> : null}
       {creating ? <NewPurchaseModal onClose={() => setCreating(false)} /> : null}
     </>
   );

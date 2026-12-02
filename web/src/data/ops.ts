@@ -1539,6 +1539,26 @@ function purchaseCreate(
   return { id: pu.id, info };
 }
 
+function purchaseFromInvoice(db: DB, payload: unknown, ctx: OpCtx): OpResult {
+  requireRole(db, ctx, [], 'Накладная поставщика');
+  const p = obj(payload);
+  let supplierId = typeof p.supplierId === 'string' ? p.supplierId : '';
+  if (!supplierId) {
+    const name = text(p.supplierName, 'Название поставщика', true).trim();
+    if (name.length > 200) fail('Название поставщика слишком длинное');
+    const existing = db.suppliers.find(s => s.name.trim().toLocaleLowerCase('ru') === name.toLocaleLowerCase('ru'));
+    if (existing) supplierId = existing.id;
+    else {
+      supplierId = 'sup-' + nextNo(db, 'supplier');
+      while (db.suppliers.some(s => s.id === supplierId)) supplierId = 'sup-' + nextNo(db, 'supplier');
+      db.suppliers.push({ id: supplierId, name, inn: '', phone: '', contact: '', leadDays: 0, deferDays: 0, minOrder: 0 });
+    }
+  }
+  const result = purchaseCreate(db, { ...p, supplierId } as Parameters<typeof purchaseCreate>[1], ctx);
+  purchaseApprove(db, { purchaseId: result.id! }, ctx);
+  return result;
+}
+
 function purchaseApprove(db: DB, payload: { purchaseId: ID; expectedAt?: ISODate }, ctx: OpCtx): OpResult {
   const p = obj(payload);
   const me = actor(db, ctx);
@@ -1605,7 +1625,7 @@ function purchaseReceive(
     x.line.received = x.received;
     x.line.defect = x.defect;
     x.line.diffReason = x.diffReason;
-    if (x.goodDelta > 0 && x.pr.cost !== null) x.pr.cost = x.line.price;
+    if (x.goodDelta > 0) x.pr.cost = x.line.price;
   }
   const all = pu.lines.every((l) => (l.received ?? 0) >= l.qty);
   const changed = deltas.length > 0 || plan.some((x) => x.defectDelta > 0);
@@ -3039,6 +3059,7 @@ export const ops = {
   'quarantine.writeoff': quarantineWriteoff,
 
   'purchase.create': purchaseCreate,
+  'purchase.fromInvoice': purchaseFromInvoice,
   'purchase.approve': purchaseApprove,
   'purchase.receive': purchaseReceive,
   'purchase.cancel': purchaseCancel,

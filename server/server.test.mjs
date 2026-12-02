@@ -262,3 +262,31 @@ test('concurrent account changes allow only one winner', async t => {
   const results = await Promise.all([a.call('/api/account', change('first-owner')), b.call('/api/account', change('second-owner'))]);
   assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
 });
+
+test('invoice extraction requires session and CSRF and never changes business state', async t => {
+  const h = await harness(t), c = await h.client();
+  const before = await c.state();
+  assert.equal((await h.unauth('/api/invoice-extract', { name: 'file.csv', base64: 'YQ==' })).status, 401);
+  assert.equal((await c.call('/api/invoice-extract', { name: 'file.csv', base64: 'YQ==' }, { 'X-CSRF-Token': '' })).status, 403);
+  assert.equal((await c.call('/api/invoice-extract', { name: 'file.exe', base64: 'YQ==' })).status, 415);
+  assert.deepEqual(await c.state(), before);
+});
+
+test('invoice creates supplier and approved purchase atomically, receipt retry does not double stock', async t => {
+  const h = await harness(t), c = await h.client();
+  const result = await c.op('product.create', { name: 'Тест накладной', active: false, brandId: 'unbranded', categoryId: 'uncategorized', retailPrice: 0, wholesalePrice: 0, packs: [{ key: 'pcs' }] });
+  assert.equal(result.status, 200);
+  const productId = result.body.id;
+  const before = await c.state();
+  const invalid = await c.op('purchase.fromInvoice', {supplierName:'Поставщик', lines:[{productId,boxes:0,boxSize:1,price:12.5}]});
+  assert.equal(invalid.status,422); assert.deepEqual(await c.state(),before);
+  const requestId=randomUUID();
+  const payload={supplierName:'Поставщик',lines:[{productId,boxes:2,boxSize:1,price:12.5}]};
+  const first=await c.op('purchase.fromInvoice',payload,{requestId}); assert.equal(first.status,200);
+  assert.equal((await c.op('purchase.fromInvoice',payload,{requestId})).body.id,first.body.id);
+  const middle=await c.state(); assert.equal(middle.db.suppliers.length,1); assert.equal(middle.db.purchases.length,1);assert.equal(middle.db.purchases[0].state,'ordered');assert.deepEqual(middle.db.stock,before.db.stock);
+  const receiptId=randomUUID(), receipt={purchaseId:first.body.id,lines:[{productId,received:2,defect:0}],final:true};
+  assert.equal((await c.op('purchase.receive',receipt,{requestId:receiptId})).status,200);
+  assert.equal((await c.op('purchase.receive',receipt,{requestId:receiptId})).status,200);
+  assert.equal((await c.state()).db.stock.find(s=>s.productId===productId&&s.location==='warehouse').onHand,2);
+});
