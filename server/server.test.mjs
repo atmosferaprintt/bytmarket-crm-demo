@@ -232,3 +232,33 @@ test('large JSON negotiates gzip with accurate wire length; small polling and au
     assert.doesNotThrow(() => JSON.parse(small.bytes.toString('utf8')));
   }
 });
+
+test('account change verifies password, rotates sessions, preserves data and survives restart', async t => {
+  const h = await harness(t), a = await h.client(), b = await h.client();
+  const before = await a.state();
+  const data = { login: 'новый-владелец', currentPassword: h.config.password, newPassword: 'Readable-Three-Words-2026' };
+  assert.equal((await a.call('/api/account', data, { 'X-CSRF-Token': '' })).status, 403);
+  assert.equal((await a.call('/api/account', { ...data, currentPassword: 'wrong' })).status, 400);
+  assert.equal((await a.call('/api/account', { ...data, newPassword: '1111' })).status, 400);
+  assert.equal((await a.call('/api/account', { ...data, login: 'has space' })).status, 400);
+  assert.equal((await a.call('/api/account', data)).status, 200);
+  assert.equal((await a.call('/api/state')).status, 401);
+  assert.equal((await b.call('/api/state')).status, 401);
+  assert.equal((await h.unauth('/api/login', { login: h.config.login, password: h.config.password })).status, 401);
+  h.config.login = data.login; h.config.password = data.newPassword;
+  const c = await h.client();
+  assert.deepEqual(await c.state(), before);
+  assert.equal((await c.call('/api/session')).body.login, data.login);
+  // Login-only changes keep the same password.
+  assert.equal((await c.call('/api/account', { login: 'owner-next', currentPassword: data.newPassword, newPassword: '' })).status, 200);
+  h.config.login = 'owner-next';
+  await h.restart();
+  assert.deepEqual(await (await h.client()).state(), before);
+});
+
+test('concurrent account changes allow only one winner', async t => {
+  const h = await harness(t), a = await h.client(), b = await h.client();
+  const change = login => ({ login, currentPassword: h.config.password, newPassword: 'Another-Readable-Password-2026' });
+  const results = await Promise.all([a.call('/api/account', change('first-owner')), b.call('/api/account', change('second-owner'))]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+});

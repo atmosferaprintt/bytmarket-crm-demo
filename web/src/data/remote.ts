@@ -4,7 +4,7 @@ import type { DB, ID } from './types';
 export const isServerMode = import.meta.env.VITE_API_MODE === 'server';
 export type RemoteStatus = { state: 'loading' | 'saved' | 'saving' | 'disconnected' | 'unauthenticated'; error?: string; ownerId?: string; hasPending?: boolean; hasSnapshot?: boolean };
 export type OperationResult = { ok: true; id?: ID; info?: string } | { ok: false; error: string };
-type Session = { authenticated: boolean; csrfToken?: string; ownerId?: string };
+type Session = { login?: string; authenticated: boolean; csrfToken?: string; ownerId?: string };
 type Snapshot = { db: DB; revision: number };
 type Pending = { type: string; payload: unknown; requestId: string; expectedRevision: number; fingerprint: string };
 let status: RemoteStatus = { state: 'loading' };
@@ -189,4 +189,11 @@ export async function dispatchRemote(type: string, payload: unknown): Promise<Op
 export async function retryPendingRemote(): Promise<OperationResult> {
   if (!pending) return { ok: false, error: 'Нет операции, ожидающей проверки' };
   return dispatchRemote(pending.type, pending.payload);
+}
+
+export async function getAccountLogin(): Promise<string> { return (await request('session')).login || ''; }
+export async function updateAccount(input: { login: string; currentPassword: string; newPassword: string }): Promise<void> {
+  if (sending || pending) throw new Error('Дождитесь сохранения предыдущего действия');
+  const result: Session = await request('account', input);
+  csrfToken = result.csrfToken || '';
 }

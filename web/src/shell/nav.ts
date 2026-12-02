@@ -159,6 +159,7 @@ export const SECTIONS: SectionDef[] = [
     path: '/settings',
     tabs: [
       { key: 'company', label: 'Компания', path: '/settings' },
+      { key: 'account', label: 'Логин и пароль', path: '/settings/account' },
       { key: 'team', label: 'Команда и права', path: '/settings/team' },
       { key: 'setup', label: 'Подготовка к работе', path: '/settings/setup' },
       { key: 'integrations', label: 'Подключения', path: '/settings/integrations' },

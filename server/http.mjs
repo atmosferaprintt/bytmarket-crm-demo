@@ -78,7 +78,7 @@ export async function createApp(config) {
         }
         if (pathname === '/api/session' && req.method === 'GET') {
           const s = session(req);
-          return await send(req, res, 200, s ? { authenticated: true, csrfToken: s.csrf, ownerId: s.actor_id } : { authenticated: false });
+          return await send(req, res, 200, s ? { authenticated: true, csrfToken: s.csrf, ownerId: s.actor_id, login: s.login } : { authenticated: false });
         }
         if (pathname === '/api/login' && req.method === 'POST') {
           const input = await body(req);
@@ -88,7 +88,7 @@ export async function createApp(config) {
           limiter(keys);
           const user = db.sql.prepare('SELECT * FROM users WHERE login=?').get(login);
           const valid = await checkPassword(input.password, user?.password_hash ?? dummyHash);
-          if (!valid || !user) throw new HttpError(401, 'Неверный логин или пароль');
+          if (!valid || !user || db.sql.prepare('SELECT password_hash FROM users WHERE login=?').get(login)?.password_hash !== user.password_hash) throw new HttpError(401, 'Неверный логин или пароль');
           for (const key of keys) db.sql.prepare('DELETE FROM login_limits WHERE key=?').run(key);
           const raw = token(), csrf = token();
           const previous = session(req);
@@ -103,6 +103,32 @@ export async function createApp(config) {
         if (pathname === '/api/logout' && req.method === 'POST') {
           db.sql.prepare('DELETE FROM sessions WHERE token_hash=?').run(s.token_hash);
           return await send(req, res, 200, { authenticated: false }, { 'Set-Cookie': cookie('', 0) });
+        }
+        if (pathname === '/api/account' && req.method === 'POST') {
+          if (s.actor_id !== 'owner') throw new HttpError(403, 'Доступно только владельцу');
+          const input = await body(req);
+          if (!input || typeof input.login !== 'string' || !/^[\p{L}\p{N}._-]{3,64}$/u.test(input.login.trim()) || typeof input.currentPassword !== 'string' || input.currentPassword.length > 1024 || (input.newPassword !== undefined && typeof input.newPassword !== 'string')) throw new HttpError(400, 'Логин: от 3 до 64 букв, цифр или знаков . _ -');
+          const login = input.login.trim(), password = input.newPassword || '';
+          if (password && (password.length < 16 || password.length > 128 || !/[a-zа-яё]/i.test(password) || !/\d/.test(password))) throw new HttpError(400, 'Пароль: от 16 до 128 символов, буквы и цифры');
+          const keys = [`account:${s.actor_id}`, `account-ip:${req.socket.remoteAddress}`];
+          limiter(keys);
+          const user = db.sql.prepare('SELECT * FROM users WHERE login=?').get(s.login);
+          if (!user || !await checkPassword(input.currentPassword, user.password_hash)) throw new HttpError(400, 'Текущий пароль неверный');
+          const hash = password ? await hashPassword(password) : user.password_hash;
+          const raw = token(), csrf = token();
+          db.sql.exec('BEGIN IMMEDIATE');
+          try {
+            const current = session(req);
+            const unchanged = db.sql.prepare('SELECT password_hash FROM users WHERE login=?').get(s.login);
+            if (!current || current.csrf !== s.csrf || unchanged?.password_hash !== user.password_hash) throw new HttpError(409, 'Данные входа уже изменились. Войдите заново');
+            if (login !== s.login && db.sql.prepare('SELECT 1 FROM users WHERE login=?').get(login)) throw new HttpError(409, 'Этот логин уже занят');
+            db.sql.prepare('DELETE FROM sessions WHERE login=?').run(s.login);
+            db.sql.prepare('UPDATE users SET login=?,password_hash=? WHERE login=?').run(login, hash, s.login);
+            db.sql.prepare('INSERT INTO sessions(token_hash,login,csrf,expires) VALUES(?,?,?,?)').run(digest(raw), login, csrf, Date.now() + SESSION_MS);
+            for (const key of keys) db.sql.prepare('DELETE FROM login_limits WHERE key=?').run(key);
+            db.sql.exec('COMMIT');
+          } catch (error) { db.sql.exec('ROLLBACK'); throw error; }
+          return await send(req, res, 200, { authenticated: true, csrfToken: csrf, ownerId: s.actor_id, login }, { 'Set-Cookie': cookie(raw) });
         }
         if (pathname === '/api/state' && req.method === 'GET') return await send(req, res, 200, db.state());
         if (pathname === '/api/revision' && req.method === 'GET') return await send(req, res, 200, db.revision());
