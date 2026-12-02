@@ -1,3 +1,4 @@
+import { fillCatalogBrands } from './brands';
 import { importCatalog } from './catalogImport';
 import { roundMoney } from './money';
 /* Операции изменения данных демо. Каждая — чистый детерминированный редьюсер
@@ -3086,6 +3087,7 @@ export const ops = {
   'price.set': priceSet,
   'promo.create': promoCreate,
   'promo.toggle': promoToggle,
+  'catalog.fillBrands': fillCatalogBrands,
   'catalog.import': (db: DB, payload: unknown, ctx: OpCtx) => importCatalog(db, payload, ctx, productCreate),
   'product.create': productCreate,
   'product.update': productUpdate,

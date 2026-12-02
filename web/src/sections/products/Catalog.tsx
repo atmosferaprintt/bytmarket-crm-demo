@@ -204,7 +204,7 @@ export default function Catalog() {
     () => db.categories.filter((c) => !c.parentId).sort((a, b) => a.name.localeCompare(b.name, 'ru')).map((c) => ({ value: c.id, label: c.name })),
     [db, version],
   );
-  const brandOptions = useMemo(() => db.brands.map((b) => ({ value: b.id, label: b.name })).sort((a, b) => a.label.localeCompare(b.label, 'ru')), [db, version]);
+  const brandOptions = useMemo(() => db.brands.map((b) => ({ value: b.id, label: `${b.name} (${all.filter(r => r.p.brandId === b.id).length})` })).filter(b => all.some(r => r.p.brandId === b.value)).sort((a, b) => a.label.localeCompare(b.label, 'ru')), [db, version, all]);
   const supplierOptions = useMemo(() => db.suppliers.map((s) => ({ value: s.id, label: s.name })), [db, version]);
 
   const rows = useMemo(() => {

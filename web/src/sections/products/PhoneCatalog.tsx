@@ -5,7 +5,7 @@ import { useDB, useDBVersion } from '../../data/store';
 import { useSession } from '../../roles/session';
 import { PageHeader } from '../../shell/PageHeader';
 import { useOpenEntity } from '../../shell/entities';
-import { Button, EmptyState, SearchInput, cx, fmt } from '../../ui';
+import { Button, EmptyState, SearchInput, Select, cx, fmt } from '../../ui';
 import { catalogMode, catalogRows, priceOf, promoFor, type CatalogRow } from './lib';
 import { PromoChip, PromoPriceChip, Qty } from './bits';
 import { ProductPhoto } from '../../shell/ProductPhoto';
@@ -20,10 +20,12 @@ export default function PhoneCatalog() {
   const open = useOpenEntity();
   const mode = catalogMode(role);
   const [q, setQ] = useState('');
+  const [brand, setBrand] = useState('');
   const [pill, setPill] = useState<string>('all');
   const [limit, setLimit] = useState(PAGE);
 
-  const all = useMemo(() => catalogRows(db).filter((r) => r.p.active), [db, version]);
+  const all = useMemo(() => catalogRows(db).filter((r) => mode === 'full' || r.p.active), [db, version, mode]);
+  const brands = useMemo(() => db.brands.map(b => ({ value: b.id, label: `${b.name} (${all.filter(r => r.p.brandId === b.id).length})` })).filter(b => all.some(r => r.p.brandId === b.value)).sort((a,b) => a.label.localeCompare(b.label, 'ru')), [db, version, all]);
   const cats = useMemo(() => db.categories.filter((c) => !c.parentId).sort((a, b) => a.name.localeCompare(b.name, 'ru')), [db, version]);
   // акция — только та, что правда меняет цену этой роли
   const promoOf = (r: CatalogRow) => promoFor(r, mode);
@@ -31,13 +33,14 @@ export default function PhoneCatalog() {
   const list = useMemo(() => {
     const tokens = norm(q.trim()).split(/\s+/).filter(Boolean);
     return all.filter((r) => {
+      if (brand && r.p.brandId !== brand) return false;
       if (pill === 'promo' && !promoOf(r)) return false;
       if (pill !== 'all' && pill !== 'promo' && r.topCategoryId !== pill) return false;
       if (!tokens.length) return true;
       const s = norm(r.search);
       return tokens.every((t) => s.includes(t));
     });
-  }, [all, q, pill, mode]);
+  }, [all, q, pill, mode, brand]);
 
   const pills = [{ id: 'all', name: 'Все' }, { id: 'promo', name: 'Акции' }, ...cats.map((c) => ({ id: c.id, name: c.name }))];
 
@@ -54,6 +57,7 @@ export default function PhoneCatalog() {
           }}
           placeholder="Товар, бренд или штрихкод"
         />
+        <Select aria-label="Бренд" placeholder="Все бренды" options={brands} value={brand} onChange={e => { setBrand(e.target.value); setLimit(PAGE); }} />
         <div className="prd-m-pills" role="radiogroup" aria-label="Категория" data-hint="products.m-pills">
           {pills.map((p) => (
             <button
@@ -86,7 +90,7 @@ export default function PhoneCatalog() {
         </div>
       ) : (
         <div className="card">
-          <EmptyState title="Ничего не нашли">Проверьте название или выберите другую категорию</EmptyState>
+          <EmptyState title="Ничего не нашли">Проверьте название, бренд или категорию</EmptyState>
         </div>
       )}
     </>
