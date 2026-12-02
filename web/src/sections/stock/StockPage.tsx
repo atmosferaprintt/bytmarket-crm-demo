@@ -39,6 +39,7 @@ export default function StockPage() {
   const docs = useStockDocs();
   const navigate = useNavigate();
   const narrow = useNarrow();
+  const phone = useNarrow('(max-width: 760px)');
   // закупочная цена за штуку — только на широком экране: на 1280–1440 место нужнее названию (она есть в карточке товара)
   const wide = !useNarrow('(max-width: 1560px)');
   const [place] = useState<'all' | LocationKey>('warehouse');
@@ -299,7 +300,7 @@ export default function StockPage() {
         card={false}
         id="stock-main"
         rows={rows}
-        columns={columns}
+        columns={phone ? columns.filter(c => ['name', 'wh', 'res'].includes(c.key)) : columns}
         rowKey={(l) => l.id}
         search={{ placeholder: 'Товар, артикул или штрихкод', text: (l) => l.search }}
         defaultSort={{ key: 'name', dir: 'asc' }}

@@ -9,6 +9,7 @@ import './ui/tokens.css';
 import './ui/base.css';
 import './shell/shell.css';
 import App from './App';
+import './ui/mobile.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -8,6 +8,7 @@ import { indexes } from '../../data/selectors';
 import { Button, Chip, EmptyState, Modal, MoreMenu, StatusChip, PURCHASE_STATE, fmt, type MenuItem } from '../../ui';
 import PurchaseDrawer from '../purchases/PurchaseDrawer';
 import { StockDocModal, type DocKind, type DocPreset } from './StockDocModal';
+import { useNarrow } from './useNarrow';
 import { CountModal } from './CountModal';
 
 type Open =
@@ -37,8 +38,10 @@ export function useStockDocs() {
 /** «Перемещение», «⋯» (Приход без закупки, Списание, Пересчёт), главная «Принять поставку» — по правам роли. */
 export function StockDocButtons({ open, extraMenu = [], primary = true }: { open: (kind: OpenKind) => void; extraMenu?: MenuItem[]; primary?: boolean }) {
   const { can } = useSession();
+  const phone = useNarrow('(max-width: 760px)');
   const receive = can('receivePurchase');
   const menu: MenuItem[] = [
+    { label: 'Перемещение', icon: <ArrowLeftRight />, onClick: () => open('transfer'), hidden: !phone || !can('transfer') },
     { label: 'Приход без закупки', icon: <PackagePlus />, onClick: () => open('income'), hidden: !can('income') || !receive },
     { label: 'Списание', icon: <Trash2 />, onClick: () => open('writeoff'), hidden: !can('writeoff') },
     ...extraMenu,
@@ -46,7 +49,7 @@ export function StockDocButtons({ open, extraMenu = [], primary = true }: { open
   return (
     <>
       <span className="row" style={{ flexWrap: 'wrap' }} data-hint="stock.docs">
-        {can('transfer') ? (
+        {can('transfer') && !phone ? (
           <Button icon={<ArrowLeftRight />} onClick={() => open('transfer')}>
             Перемещение
           </Button>
