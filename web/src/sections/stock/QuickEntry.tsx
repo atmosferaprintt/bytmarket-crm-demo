@@ -23,7 +23,7 @@ export function QuickEntry({ onClose }: { onClose: () => void }) {
   const [pack, setPack] = useState<PackKey>('pcs'); const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState(''); const [newBrand, setNewBrand] = useState('');
-  const [newCost, setNewCost] = useState(''); const [newSale, setNewSale] = useState('');
+  const [newCost, setNewCost] = useState(''); const [newRetail, setNewRetail] = useState(''); const [newWholesale, setNewWholesale] = useState('');
   const [newBox, setNewBox] = useState(false); const [boxQty, setBoxQty] = useState('');
   const [review, setReview] = useState(false); const [done, setDone] = useState(false);
   const scanRef = useRef<HTMLInputElement>(null); const qtyRef = useRef<HTMLInputElement>(null);
@@ -34,7 +34,7 @@ export function QuickEntry({ onClose }: { onClose: () => void }) {
     const old = draftRef.current.lines.find(l => l.productId === p.id);
     const expectedQty = old?.expectedQty ?? db.stock.find(s => s.productId === p.id && s.location === 'warehouse')?.onHand ?? 0;
     update(d => ({ ...d, scan: '', current: { productId: p.id, expectedQty, qty: old ? String(old.qty) : '' } }));
-    setFinding(false); setCreating(false); setNewName(''); setNewBrand(''); setNewCost(''); setNewSale(''); setUnknown(''); setError('');
+    setFinding(false); setCreating(false); setNewName(''); setNewBrand(''); setNewCost(''); setNewRetail(''); setNewWholesale(''); setUnknown(''); setError('');
     requestAnimationFrame(() => { qtyRef.current?.focus({ preventScroll: true }); qtyRef.current?.select(); });
   };
   const scan = () => {
@@ -43,7 +43,7 @@ export function QuickEntry({ onClose }: { onClose: () => void }) {
     const matches = db.products.filter(p => productBarcodes(p).some(b => b.code === code));
     if (matches.length === 1) { selectProduct(matches[0]); return; }
     if (matches.length > 1) { setError('Код указан у нескольких товаров. Проверьте карточки.'); return; }
-    setNewName(''); setNewBrand(''); setNewCost(''); setNewSale('');
+    setNewName(''); setNewBrand(''); setNewCost(''); setNewRetail(''); setNewWholesale('');
     setCreating(false); setUnknown(code); setLinkProduct(null); setFinding(true); setError('');
   };
   const next = () => {
@@ -68,8 +68,10 @@ export function QuickEntry({ onClose }: { onClose: () => void }) {
     if (busy) return;
     if (!newName.trim()) { setError('Введите название товара.'); return; }
     const parsePrice = (value: string) => !value.trim() ? undefined : /^\d+(?:[.,]\d{1,2})?$/.test(value.trim()) ? Number(value.trim().replace(',', '.')) : NaN;
-    const cost = parsePrice(newCost), salePrice = parsePrice(newSale);
-    if ((cost !== undefined && !validMoney(cost)) || (salePrice !== undefined && !validMoney(salePrice))) { setError('Цена должна быть больше нуля, с точностью до копеек. Если цена пока неизвестна, оставьте поле пустым.'); return; }
+    const cost = parsePrice(newCost), retailPrice = parsePrice(newRetail), wholesalePrice = parsePrice(newWholesale);
+    if ((cost !== undefined && !validMoney(cost)) || (retailPrice !== undefined && !validMoney(retailPrice)) || (wholesalePrice !== undefined && !validMoney(wholesalePrice))) { setError('Цена должна быть больше нуля, с точностью до копеек. Если цена пока неизвестна, оставьте поле пустым.'); return; }
+    if (wholesalePrice !== undefined && retailPrice === undefined) { setError('Укажите розничную цену или оставьте обе цены продажи пустыми.'); return; }
+    if (wholesalePrice !== undefined && retailPrice !== undefined && wholesalePrice > retailPrice) { setError('Оптовая цена не может быть выше розничной.'); return; }
     const packQty = newBox ? Number(boxQty) : 1;
     if (!Number.isSafeInteger(packQty) || packQty < 1 || packQty > 1000000) { setError('Укажите, сколько штук в коробке: от 1 до 1 000 000.'); return; }
     setBusy(true); setError('');
@@ -81,7 +83,7 @@ export function QuickEntry({ onClose }: { onClose: () => void }) {
       if (!await persist()) return;
       const existing = getDB().products.find(p => productBarcodes(p).some(b => b.code === unknown));
       if (existing) { selectProduct(existing); toast('Товар уже сохранён. Введите количество.'); return; }
-      const r = await act('product.createFromScan', { name: newName.trim(), brand: newBrand.trim(), barcode: unknown, packQty, cost, salePrice }, me.id);
+      const r = await act('product.createFromScan', { name: newName.trim(), brand: newBrand.trim(), barcode: unknown, packQty, cost, retailPrice, wholesalePrice }, me.id);
       if (!r.ok) { setError(r.error); return; }
       const created = getDB().products.find(p => p.id === r.id);
       if (!created) { setError('Не удалось открыть созданный товар. Найдите его по штрихкоду.'); return; }
@@ -102,7 +104,7 @@ export function QuickEntry({ onClose }: { onClose: () => void }) {
   };
   const close = async () => {
     if (busy) return;
-    if (creating && (newName.trim() || newCost.trim() || newSale.trim()) && !window.confirm('Карточка ещё не создана. Закрыть окно без сохранения введённых данных? Черновик остатков останется.')) return;
+    if (creating && (newName.trim() || newCost.trim() || newRetail.trim() || newWholesale.trim()) && !window.confirm('Карточка ещё не создана. Закрыть окно без сохранения введённых данных? Черновик остатков останется.')) return;
     setBusy(true);
     const saved = await persist();
     setBusy(false);
@@ -132,12 +134,13 @@ export function QuickEntry({ onClose }: { onClose: () => void }) {
           <Field label="Бренд (необязательно)"><Input aria-label="Бренд нового товара" value={newBrand} maxLength={100} disabled={!!remoteStatus.hasPending} onChange={e => setNewBrand(e.target.value)} placeholder="Можно заполнить позже" /></Field>
           <div className="quick-prices">
             <Field label="Закупочная цена, ₽/шт."><Input aria-label="Закупочная цена нового товара" inputMode="decimal" value={newCost} disabled={!!remoteStatus.hasPending} onChange={e => { setNewCost(e.target.value); setError(''); }} placeholder="Можно позже" /></Field>
-            <Field label="Цена продажи, ₽/шт."><Input aria-label="Цена продажи нового товара" inputMode="decimal" value={newSale} disabled={!!remoteStatus.hasPending} onChange={e => { setNewSale(e.target.value); setError(''); }} placeholder="Можно позже" /></Field>
+            <Field label="Розничная цена, ₽/шт."><Input aria-label="Розничная цена нового товара" inputMode="decimal" value={newRetail} disabled={!!remoteStatus.hasPending} onChange={e => { setNewRetail(e.target.value); setError(''); }} placeholder="Можно позже" /></Field>
+            <Field label="Оптовая цена, ₽/шт."><Input aria-label="Оптовая цена нового товара" inputMode="decimal" value={newWholesale} disabled={!!remoteStatus.hasPending} onChange={e => { setNewWholesale(e.target.value); setError(''); }} placeholder="Как розничная" /></Field>
           </div>
-          <p className="muted">Цены за одну штуку, даже для коробки. Цена продажи применяется к рознице и опту.</p>
+          <p className="muted">Цены за одну штуку, даже для коробки. Если оптовая цена не указана, используем розничную.</p>
           <Field label="Где находится этот штрихкод?"><Select value={newBox ? 'box' : 'pcs'} disabled={!!remoteStatus.hasPending} onChange={e => setNewBox(e.target.value === 'box')} options={[{ value: 'pcs', label: 'На одной штуке' }, { value: 'box', label: 'На коробке' }]} /></Field>
           {newBox && <Field label="Сколько штук в коробке?"><Input aria-label="Штук в новой коробке" inputMode="numeric" value={boxQty} disabled={!!remoteStatus.hasPending} onChange={e => setBoxQty(e.target.value)} /></Field>}
-          <p className="muted">Карточка сохранится сразу. Цены можно будет изменить в карточке товара. Без цены продажи товар не продаётся.</p>
+          <p className="muted">Карточка сохранится сразу. Цены можно будет изменить в карточке товара. Без розничной и оптовой цены товар не продаётся.</p>
           <Button variant="primary" onClick={createProduct}>Создать и ввести количество</Button>
           <Button variant="ghost" onClick={() => { setCreating(false); setFinding(true); }}>Вернуться к поиску</Button>
         </div>}

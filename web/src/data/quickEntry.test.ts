@@ -154,3 +154,20 @@ describe('prices when creating from a scan', () => {
     expect(f.db.products).toHaveLength(count);
   });
 });
+
+describe('separate retail and wholesale prices from scan', () => {
+  it('preserves three independent prices and defaults omitted wholesale to retail', () => {
+    const f = fixture();
+    const r = f.op('product.createFromScan', { name: 'Раздельные цены', barcode: makeEan13('294999999901'), cost: 90.15, retailPrice: 150.75, wholesalePrice: 120.25 });
+    expect(f.db.products.find(p => p.id === r.id)).toMatchObject({ cost: 90.15, retailPrice: 150.75, wholesalePrice: 120.25, active: true });
+    const second = f.op('product.createFromScan', { name: 'Одна розничная', barcode: makeEan13('294999999902'), retailPrice: 150.75 });
+    expect(f.db.products.find(p => p.id === second.id)).toMatchObject({ retailPrice: 150.75, wholesalePrice: 150.75 });
+  });
+  it('rejects wholesale above retail, missing retail and invalid separate prices without creating cards', () => {
+    const f = fixture(), count = f.db.products.length;
+    for (const prices of [{ wholesalePrice: 100 }, { retailPrice: 90, wholesalePrice: 100 }, { retailPrice: -1 }, { retailPrice: 100, wholesalePrice: 0 }, { retailPrice: 100, wholesalePrice: 1.234 }]) {
+      expect(() => f.op('product.createFromScan', { name: 'Ошибка', barcode: makeEan13('294999999903'), ...prices })).toThrow();
+    }
+    expect(f.db.products).toHaveLength(count);
+  });
+});

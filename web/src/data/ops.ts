@@ -2637,7 +2637,7 @@ function productCreate(db: DB, payload: ProductInput, ctx: OpCtx): OpResult {
 }
 
 /** Minimal catalogue card from a scanner; stock is confirmed separately. */
-function productCreateFromScan(db: DB, payload: { name: string; brand?: string; barcode: string; packQty?: number; cost?: number; salePrice?: number }, ctx: OpCtx): OpResult {
+function productCreateFromScan(db: DB, payload: { name: string; brand?: string; barcode: string; packQty?: number; cost?: number; salePrice?: number; retailPrice?: number; wholesalePrice?: number }, ctx: OpCtx): OpResult {
   requireRole(db, ctx, [], 'Создать товар по штрихкоду');
   const p = obj(payload), name = text(p.name, 'Название'), barcode = text(p.barcode, 'Штрихкод');
   if (name.length > 300) fail('Название должно быть не длиннее 300 символов');
@@ -2646,14 +2646,19 @@ function productCreateFromScan(db: DB, payload: { name: string; brand?: string; 
   const brandName = text(p.brand, 'Бренд', false) || 'Без бренда';
   if (brandName.length > 100) fail('Бренд должен быть не длиннее 100 символов');
   const cost = p.cost === undefined || p.cost === null ? null : moneyValue(p.cost, 'Закупочная цена');
-  const salePrice = p.salePrice === undefined || p.salePrice === null ? 0 : moneyValue(p.salePrice, 'Цена продажи');
+  // Older open clients still send the single salePrice field.
+  const retailRaw = p.retailPrice ?? (p.wholesalePrice === undefined ? p.salePrice : undefined);
+  const retailPrice = retailRaw === undefined || retailRaw === null ? 0 : moneyValue(retailRaw, 'Розничная цена');
+  const wholesalePrice = p.wholesalePrice === undefined || p.wholesalePrice === null ? retailPrice : moneyValue(p.wholesalePrice, 'Оптовая цена');
+  if (wholesalePrice > 0 && !retailPrice) fail('Укажите розничную цену или оставьте обе цены продажи пустыми');
+  if (wholesalePrice > retailPrice) fail('Оптовая цена не может быть выше розничной');
   const packQty = posInt(p.packQty ?? 1, 'Штук в упаковке');
   if (packQty > 1000000) fail('Слишком много штук в упаковке');
   let brand = db.brands.find(b => b.name.toLocaleLowerCase('ru') === brandName.toLocaleLowerCase('ru'));
   if (!brand) { brand = { id: nextId(db, 'brand', 'scan-brand-'), name: brandName }; db.brands.push(brand); }
   let category = db.categories.find(c => c.name === 'Без категории');
   if (!category) { category = { id: nextId(db, 'category', 'scan-category-'), name: 'Без категории', parentId: null }; db.categories.push(category); }
-  return productCreate(db, { name, brandId: brand.id, categoryId: category.id, cost, retailPrice: salePrice, wholesalePrice: salePrice, active: salePrice > 0,
+  return productCreate(db, { name, brandId: brand.id, categoryId: category.id, cost, retailPrice, wholesalePrice, active: retailPrice > 0,
     packs: packQty === 1 ? [{ key: 'pcs', name: 'шт', qty: 1, barcode }] : [{ key: 'pcs', name: 'шт', qty: 1, barcode: '' }, { key: 'box', name: 'коробка', qty: packQty, barcode }] }, ctx);
 }
 

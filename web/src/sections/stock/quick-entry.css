@@ -11,5 +11,5 @@
 .quick-line > button:first-child { flex:1; min-width:0; text-align:left; border:0; background:none; display:flex; flex-direction:column; gap:6px; padding:4px; }
 .quick-line strong { white-space:nowrap; }
 
-.quick-prices { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; }
-@media (max-width:380px) { .quick-prices { grid-template-columns:1fr; } }
+.quick-prices { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; }
+@media (max-width:600px) { .quick-prices { grid-template-columns:1fr; } }
