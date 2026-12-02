@@ -131,3 +131,26 @@ describe('create a missing product from quick entry', () => {
     expect(() => f.op('product.createFromScan', { name: 'Товар', barcode: '123', packQty: 0 })).toThrow();
   });
 });
+
+describe('prices when creating from a scan', () => {
+  it('stores kopecks per unit, enables sales and allows later price editing without changing stock', () => {
+    const f = fixture(), before = structuredClone(f.db.stock);
+    const r = f.op('product.createFromScan', { name: 'Товар с ценой', barcode: makeEan13('295999999901'), packQty: 12, cost: 123.45, salePrice: 199.90 });
+    const p = f.db.products.find(p => p.id === r.id)!;
+    expect(p.cost).toBe(123.45); expect(p.retailPrice).toBe(199.90); expect(p.wholesalePrice).toBe(199.90); expect(p.active).toBe(true);
+    f.op('product.update', { productId: p.id, patch: { cost: 130.25, retailPrice: 220.50, wholesalePrice: 210.10 } });
+    expect(p.cost).toBe(130.25); expect(p.retailPrice).toBe(220.50); expect(p.wholesalePrice).toBe(210.10);
+    expect(f.db.stock).toEqual(before);
+  });
+  it('allows purchase-only price, and rejects negative, zero, fractional-kopeck and nonfinite amounts atomically', () => {
+    const f = fixture();
+    const r = f.op('product.createFromScan', { name: 'Без цены продажи', barcode: makeEan13('295999999902'), cost: 80.50 });
+    expect(f.db.products.find(p => p.id === r.id)?.active).toBe(false);
+    const count = f.db.products.length;
+    for (const value of [-1, 0, 1.234, Infinity, NaN]) {
+      expect(() => f.op('product.createFromScan', { name: 'Ошибка', barcode: makeEan13('295999999903'), cost: value, salePrice: 150 })).toThrow();
+      expect(() => f.op('product.createFromScan', { name: 'Ошибка', barcode: makeEan13('295999999903'), salePrice: value })).toThrow();
+    }
+    expect(f.db.products).toHaveLength(count);
+  });
+});
