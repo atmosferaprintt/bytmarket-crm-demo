@@ -2636,6 +2636,25 @@ function productCreate(db: DB, payload: ProductInput, ctx: OpCtx): OpResult {
   return { id: pr.id };
 }
 
+/** Minimal catalogue card from a scanner; stock is confirmed separately. */
+function productCreateFromScan(db: DB, payload: { name: string; brand?: string; barcode: string; packQty?: number }, ctx: OpCtx): OpResult {
+  requireRole(db, ctx, [], 'Создать товар по штрихкоду');
+  const p = obj(payload), name = text(p.name, 'Название'), barcode = text(p.barcode, 'Штрихкод');
+  if (name.length > 300) fail('Название должно быть не длиннее 300 символов');
+  if (!isProductBarcode(barcode)) fail('Нужен EAN-8 или EAN-13 с верной контрольной цифрой');
+  if (allBarcodes(db).has(barcode)) fail('Этот штрихкод уже есть в каталоге. Найдите товар по коду');
+  const brandName = text(p.brand, 'Бренд', false) || 'Без бренда';
+  if (brandName.length > 100) fail('Бренд должен быть не длиннее 100 символов');
+  const packQty = posInt(p.packQty ?? 1, 'Штук в упаковке');
+  if (packQty > 1000000) fail('Слишком много штук в упаковке');
+  let brand = db.brands.find(b => b.name.toLocaleLowerCase('ru') === brandName.toLocaleLowerCase('ru'));
+  if (!brand) { brand = { id: nextId(db, 'brand', 'scan-brand-'), name: brandName }; db.brands.push(brand); }
+  let category = db.categories.find(c => c.name === 'Без категории');
+  if (!category) { category = { id: nextId(db, 'category', 'scan-category-'), name: 'Без категории', parentId: null }; db.categories.push(category); }
+  return productCreate(db, { name, brandId: brand.id, categoryId: category.id, retailPrice: 0, wholesalePrice: 0, active: false,
+    packs: packQty === 1 ? [{ key: 'pcs', name: 'шт', qty: 1, barcode }] : [{ key: 'pcs', name: 'шт', qty: 1, barcode: '' }, { key: 'box', name: 'коробка', qty: packQty, barcode }] }, ctx);
+}
+
 /** Фото товара: загрузить своё (уменьшенное в браузере) или убрать — тогда снова рисованная упаковка. Только владелец. */
 function productPhoto(db: DB, payload: { productId: ID; photo: string | null }, ctx: OpCtx): OpResult {
   const p = obj(payload);
@@ -3191,6 +3210,7 @@ export const ops = {
   'catalog.fillBrands': fillCatalogBrands,
   'catalog.import': (db: DB, payload: unknown, ctx: OpCtx) => importCatalog(db, payload, ctx, productCreate),
   'product.create': productCreate,
+  'product.createFromScan': productCreateFromScan,
   'product.update': productUpdate,
   'product.bindBarcode': productBindBarcode,
   'product.photo': productPhoto,

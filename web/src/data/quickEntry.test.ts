@@ -103,3 +103,31 @@ describe('additional product barcodes', () => {
     expect(() => f.op('product.update', { productId: other.id, patch: { packs: [{ key: 'pcs', qty: 1, name: 'шт', barcode }] } })).toThrow(/уже/);
   });
 });
+
+describe('create a missing product from quick entry', () => {
+  it('creates an unpriced card, reuses a brand and changes stock only on confirmation', () => {
+    const f = fixture(), before = structuredClone(f.db.stock);
+    const code = makeEan13('298999999901');
+    const brand = f.db.brands[0];
+    const r = f.op('product.createFromScan', { name: 'Новый товар 500 мл', brand: brand.name.toLowerCase(), barcode: code });
+    const p = f.db.products.find(p => p.id === r.id)!;
+    expect(p.brandId).toBe(brand.id); expect(p.active).toBe(false); expect(p.retailPrice).toBe(0);
+    expect(findByBarcode(f.db, code)?.p.id).toBe(p.id); expect(f.db.stock).toEqual(before);
+    f.op('stock.quickDraft.save', { draftId: 'created-item', expectedVersion: 0, lines: [{ productId: p.id, qty: 17, expectedQty: 0 }] });
+    f.op('stock.quickEntry', { draftId: 'created-item', expectedVersion: 1 });
+    expect(stockRow(f.db, p.id, 'warehouse').onHand).toBe(17);
+    const count = f.db.products.length;
+    expect(() => f.op('product.createFromScan', { name: 'Дубль', barcode: code })).toThrow(/уже есть/);
+    expect(f.db.products).toHaveLength(count);
+  });
+  it('keeps a box code separate from the generated single-unit code and accepts an omitted brand', () => {
+    const f = fixture(), code = makeEan13('298999999902');
+    const r = f.op('product.createFromScan', { name: 'Товар коробками', barcode: code, packQty: 24 });
+    const p = f.db.products.find(p => p.id === r.id)!;
+    expect(p.packs[0].barcode).not.toBe(code); expect(findByBarcode(f.db, code)?.pack.key).toBe('box');
+    expect(p.packs.find(pk => pk.key === 'box')?.qty).toBe(24);
+    expect(f.db.brands.find(b => b.id === p.brandId)?.name).toBe('Без бренда');
+    expect(() => f.op('product.createFromScan', { name: '', barcode: makeEan13('298999999903') })).toThrow();
+    expect(() => f.op('product.createFromScan', { name: 'Товар', barcode: '123', packQty: 0 })).toThrow();
+  });
+});
