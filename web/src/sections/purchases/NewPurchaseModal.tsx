@@ -12,7 +12,7 @@ import { useSession } from '../../roles/session';
 import { useOpenEntity } from '../../shell/entities';
 import { Button, Checkbox, EmptyState, Field, Input, Modal, MoneyInput, Notice, QtyInput, Select, fmt, toast } from '../../ui';
 import { ProductPicker } from '../stock/ProductPicker';
-import { LOCATION_OPTIONS, boxPack } from '../stock/calc';
+import { boxPack } from '../stock/calc';
 import { act } from '../stock/act';
 import './purchases.css';
 
@@ -42,7 +42,7 @@ export function NewPurchaseModal({ supplierId, lines: preset, onClose }: { suppl
   const [sid, setSid] = useState<ID>(supplierId ?? suppliers[0]?.id ?? '');
   const supplier = ix.suppliers.get(sid);
   const [expected, setExpected] = useState(plusDays(db.meta.today, supplier?.leadDays ?? 3));
-  const [location, setLocation] = useState<LocationKey>('warehouse');
+  const location: LocationKey = 'warehouse';
   const [comment, setComment] = useState('');
   const [approve, setApprove] = useState(can('approvePurchase'));
   const [error, setError] = useState<string | null>(null);
@@ -149,7 +149,7 @@ export function NewPurchaseModal({ supplierId, lines: preset, onClose }: { suppl
           <Input type="date" value={expected} onChange={(e) => setExpected(e.target.value)} />
         </Field>
         <Field label="Куда">
-          <Select value={location} onChange={(e) => setLocation(e.target.value as LocationKey)} options={LOCATION_OPTIONS} />
+          <Input value="Склад" readOnly />
         </Field>
       </div>
       {supplier ? (

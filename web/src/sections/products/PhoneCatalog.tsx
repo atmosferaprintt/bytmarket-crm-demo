@@ -1,3 +1,4 @@
+import BrandFilter from './BrandFilter';
 /* Каталог на телефоне (представитель): карточки вместо таблицы, поиск сверху, категории таблетками. */
 import { useMemo, useState } from 'react';
 import { Tag } from 'lucide-react';
@@ -5,7 +6,7 @@ import { useDB, useDBVersion } from '../../data/store';
 import { useSession } from '../../roles/session';
 import { PageHeader } from '../../shell/PageHeader';
 import { useOpenEntity } from '../../shell/entities';
-import { Button, EmptyState, SearchInput, Select, cx, fmt } from '../../ui';
+import { Button, EmptyState, SearchInput, cx, fmt } from '../../ui';
 import { catalogMode, catalogRows, priceOf, promoFor, type CatalogRow } from './lib';
 import { PromoChip, PromoPriceChip, Qty } from './bits';
 import { ProductPhoto } from '../../shell/ProductPhoto';
@@ -57,7 +58,7 @@ export default function PhoneCatalog() {
           }}
           placeholder="Товар, бренд или штрихкод"
         />
-        <Select aria-label="Бренд" placeholder="Все бренды" options={brands} value={brand} onChange={e => { setBrand(e.target.value); setLimit(PAGE); }} />
+        <BrandFilter options={brands} value={brand} onChange={v => { setBrand(v); setLimit(PAGE); }} />
         <div className="prd-m-pills" role="radiogroup" aria-label="Категория" data-hint="products.m-pills">
           {pills.map((p) => (
             <button

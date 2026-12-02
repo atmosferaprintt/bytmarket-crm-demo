@@ -6,7 +6,6 @@ import { useSession } from '../../roles/session';
 import { useOpenEntity } from '../../shell/entities';
 import { Button, Checkbox, Field, Input, Modal, MoneyInput, Notice, QtyInput, Select, fmt, toast } from '../../ui';
 import { ProductPicker } from '../stock/ProductPicker';
-import { LOCATION_OPTIONS } from '../stock/calc';
 import { act } from '../stock/act';
 import type { LocationKey, Product } from '../../data/types';
 import './invoice-import.css';
@@ -20,7 +19,7 @@ export function InvoiceImportModal({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState(''); const [text, setText] = useState(''); const [warnings, setWarnings] = useState<string[]>([]);
   const [supplierId, setSupplierId] = useState(db.suppliers[0]?.id || '');
   const [supplierName, setSupplierName] = useState('');
-  const [location, setLocation] = useState<LocationKey>('warehouse');
+  const location: LocationKey = 'warehouse';
   const [number, setNumber] = useState(''); const [date, setDate] = useState(db.meta.today);
   const [busy, setBusy] = useState(false); const [saving, setSaving] = useState(false); const [error, setError] = useState('');
   const [reviewed, setReviewed] = useState(false); const [choosing, setChoosing] = useState<number | null>(null);
@@ -76,7 +75,7 @@ export function InvoiceImportModal({ onClose }: { onClose: () => void }) {
       <Field label="Поставщик"><Select aria-label="Поставщик накладной" value={supplierId} onChange={e => { setSupplierId(e.target.value); setReviewed(false); }} options={[{value: '', label: 'Новый поставщик'}, ...db.suppliers.map(s => ({ value: s.id, label: s.name }))]} /></Field>
       <Field label="Номер накладной"><Input value={number} onChange={e => setNumber(e.target.value)} maxLength={80} /></Field>
       <Field label="Дата документа"><Input type="date" required value={date} onChange={e => {setDate(e.target.value);setReviewed(false);}} /></Field>
-      <Field label="Куда принять"><Select value={location} onChange={e => {setLocation(e.target.value as LocationKey);setReviewed(false);}} options={LOCATION_OPTIONS} /></Field>
+      <Field label="Куда принять"><Input value="Склад" readOnly /></Field>
     </div>
     {!supplierId && <Field label="Название нового поставщика"><Input aria-label="Название нового поставщика" value={supplierName} maxLength={200} onChange={e => {setSupplierName(e.target.value);setReviewed(false);}} placeholder="Например, ООО АВС ГРУПП" /></Field>}
     <div className="invoice-rows">

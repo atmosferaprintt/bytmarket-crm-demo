@@ -41,7 +41,7 @@ export default function StockPage() {
   const narrow = useNarrow();
   // закупочная цена за штуку — только на широком экране: на 1280–1440 место нужнее названию (она есть в карточке товара)
   const wide = !useNarrow('(max-width: 1560px)');
-  const [place, setPlace] = useState<'all' | LocationKey>('all');
+  const [place] = useState<'all' | LocationKey>('warehouse');
   const [cat, setCat] = useState('');
   const [params] = useSearchParams();
   const [flt, setFlt] = useState<FilterKey>(() => {
@@ -74,13 +74,14 @@ export default function StockPage() {
     let noCost = 0;
     let quarantine = 0;
     for (const l of lines) {
-      if (l.value !== null) value += l.value;
-      else if (l.info.total.onHand > 0) noCost++;
+      if (l.cost !== null) value += l.cost * l.info.warehouse.onHand;
+      else if (l.info.warehouse.onHand > 0) noCost++;
       quarantine += l.info.quarantine;
     }
     let incoming = 0;
     let incomingSum = 0;
     for (const pu of db.purchases) {
+      if (pu.location !== 'warehouse') continue;
       if (pu.state !== 'ordered' && pu.state !== 'partial') continue;
       incoming++;
       for (const ln of pu.lines) incomingSum += Math.max(0, ln.qty - (ln.received ?? 0)) * ln.price;
@@ -306,24 +307,13 @@ export default function StockPage() {
         exportName="Остатки"
         totalLabel={(n) => `Итого ${fmt.count(n, 'товар', 'товара', 'товаров')}`}
         presetViews={[
-          { name: 'Остатки по местам', search: '', filters: {}, sort: { key: 'name', dir: 'asc' } },
+          { name: 'Остатки склада', search: '', filters: {}, sort: { key: 'name', dir: 'asc' } },
           { name: 'Меньше всего доступно', search: '', filters: {}, sort: { key: 'avail', dir: 'asc' } },
           ...(seeCost ? [{ name: 'Дороже всего лежит', search: '', filters: {}, sort: { key: 'value', dir: 'desc' as const } }] : []),
         ]}
         toolbar={
           <>
-            <Select
-              className="stock-select"
-              value={place}
-              onChange={(e) => setPlace(e.target.value as 'all' | LocationKey)}
-              aria-label="Место"
-              data-hint="stock.place"
-              options={[
-                { value: 'all', label: 'Все места' },
-                { value: 'warehouse', label: 'Склад' },
-                { value: 'shop', label: 'Магазин' },
-              ]}
-            />
+            <span className="muted">Склад</span>
             <Select className="stock-select is-wide" value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Категория" options={[{ value: '', label: 'Все категории' }, ...categoryOptions(db)]} />
             <div className="stock-pills" data-hint="stock.filters">
               <Segmented ariaLabel="Отбор" value={flt} onChange={(v) => setFlt(v as FilterKey)} options={FILTERS.map((f) => ({ value: f.key, label: f.hint ? <span title={f.hint}>{f.label}</span> : f.label, count: counts[f.key] ?? 0 }))} />
@@ -332,7 +322,7 @@ export default function StockPage() {
         }
         empty={<EmptyState title="Таких товаров нет">Снимите отбор или поменяйте категорию</EmptyState>}
       />
-        <div className="table-foot">Доступно = магазин + склад − резерв</div>
+        <div className="table-foot">Доступно на складе = остаток склада − резерв</div>
       </section>
       {docs.element}
     </>

@@ -1,3 +1,4 @@
+import BrandFilter from './BrandFilter';
 /* Каталог товаров: таблица на все позиции, карточка открывается сбоку. Макет products-A. */
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -255,7 +256,7 @@ export default function Catalog() {
         toolbar={
           <>
             <Select className="prd-filter-select" aria-label="Категория" placeholder="Все категории" options={catOptions} value={cat} onChange={(e) => setCat(e.target.value)} data-hint="products.filter-cat" />
-            <Select className="prd-filter-select" aria-label="Бренд" placeholder="Все бренды" options={brandOptions} value={brand} onChange={(e) => setBrand(e.target.value)} />
+            <BrandFilter options={brandOptions} value={brand} onChange={setBrand} />
             {mode === 'full' ? (
               <Select className="prd-filter-select" aria-label="Поставщик" placeholder="Все поставщики" options={supplierOptions} value={supplier} onChange={(e) => setSupplier(e.target.value)} />
             ) : null}

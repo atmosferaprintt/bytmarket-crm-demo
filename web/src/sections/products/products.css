@@ -234,3 +234,14 @@
 .prd-photo-hint { position: absolute; left: 6px; right: 6px; bottom: 6px; padding: 2px 0; border-radius: 6px; background: rgba(15, 30, 61, 0.72); color: #FFFFFF; font-size: var(--fs-11); font-weight: 600; text-align: center; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .prd-photo-btn:not(:disabled):hover .prd-photo-hint, .prd-photo-btn:focus-visible .prd-photo-hint { opacity: 1; }
 .prd-m-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+.prd-brand-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 170px; max-width: 240px; cursor: pointer; background-image: none; }
+.prd-brand-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prd-brand-trigger svg { flex-shrink: 0; }
+.prd-brand-picker { display: flex; flex-direction: column; gap: 12px; }
+.prd-brand-picker .input-wrap { width: 100%; }
+.prd-brand-scroll { max-height: min(360px, 42dvh); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-gutter: stable; -webkit-overflow-scrolling: touch; }
+.prd-brand-option { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 10px 12px; gap: 12px; border: 0; border-radius: 8px; text-align: left; font: inherit; color: inherit; background: transparent; cursor: pointer; }
+.prd-brand-option:hover, .prd-brand-option:focus-visible { background: var(--page); }
+.prd-brand-option[aria-pressed="true"] { background: var(--page); font-weight: 700; }
+.prd-m-top .prd-brand-trigger { max-width: none; width: 100%; }

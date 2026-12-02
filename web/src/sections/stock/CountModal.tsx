@@ -9,7 +9,7 @@ import { get } from '../../data/idx';
 import { useSession } from '../../roles/session';
 import { Button, Checkbox, Chip, EmptyState, Field, Input, Modal, MoreMenu, Notice, Select, cx, fmt, toast } from '../../ui';
 import { ProductPicker } from './ProductPicker';
-import { LOCATION_OPTIONS, boxPack, categoryOptions, placeName, shortName } from './calc';
+import { boxPack, categoryOptions, placeName, shortName } from './calc';
 import { act } from './act';
 import './stock.css';
 
@@ -41,7 +41,7 @@ export function CountModal({ onClose, preset }: { onClose: () => void; preset?: 
   const { me, can } = useSession();
   const seeCost = can('seeCost');
   const ix = indexes(db);
-  const [location, setLocation] = useState<LocationKey>(preset?.location ?? 'warehouse');
+  const location: LocationKey = 'warehouse';
   const [categoryId, setCategoryId] = useState<ID>(preset?.categoryId ?? '');
   const [onlyStock, setOnlyStock] = useState(false);
   const [extra, setExtra] = useState<ID[]>(() => preset?.productId ? [preset.productId] : []);
@@ -219,7 +219,7 @@ export function CountModal({ onClose, preset }: { onClose: () => void; preset?: 
     >
       <div className="stock-doc-head is-count" data-hint="stock.count-head">
         <Field label="Место">
-          <Select aria-label="Место пересчёта" value={location} onChange={(e) => setLocation(e.target.value as LocationKey)} options={LOCATION_OPTIONS} />
+          <Input value="Склад" readOnly aria-label="Место пересчёта" />
         </Field>
         <Field label="Категория">
           <Select aria-label="Категория пересчёта" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} options={[{ value: '', label: 'Выборочно по товарам' }, ...categoryOptions(db)]} />
