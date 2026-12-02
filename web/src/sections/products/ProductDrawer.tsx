@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { CalendarClock, ClipboardCheck, ImageOff, ImagePlus, ListChecks, Pencil, Power, Tag } from 'lucide-react';
+import { CalendarClock, ClipboardCheck, ImageOff, ImagePlus, ListChecks, Pencil, Power, Printer, Tag } from 'lucide-react';
 import { ProductPhoto } from '../../shell/ProductPhoto';
 import type { EntityDrawerProps } from '../../shell/entities';
 import { EntityLink, useOpenEntity } from '../../shell/entities';
@@ -34,6 +34,7 @@ import {
   type CatalogRow,
 } from './lib';
 import { Bars, Block, FromTo, PriceCell, PromoChip, PromoPriceChip, Qty, StockChip, Tiles, type BarDatum } from './bits';
+import { ProductLabels } from './ProductLabels';
 import ProductForm from './ProductForm';
 import PriceModal from './PriceModal';
 import { CountModal } from '../stock/CountModal';
@@ -49,6 +50,7 @@ export default function EntityDrawer({ id, onClose }: EntityDrawerProps) {
   const mode = catalogMode(role);
   const [tab, setTab] = useState<TabKey>('main');
   const [editing, setEditing] = useState(false);
+  const [labels, setLabels] = useState(false);
   const [pricing, setPricing] = useState(false);
   const [counting, setCounting] = useState(false);
   const [task, setTask] = useState(false);
@@ -124,6 +126,7 @@ export default function EntityDrawer({ id, onClose }: EntityDrawerProps) {
             Указать количество
           </Button>
         ) : null}
+        <Button icon={<Printer />} onClick={() => setLabels(true)}>Этикетки</Button>
         <MoreMenu
           items={[
             { label: p.photo ? 'Заменить фото' : 'Загрузить фото', icon: <ImagePlus />, onClick: pickPhoto, hidden: !canEdit },
@@ -175,6 +178,7 @@ export default function EntityDrawer({ id, onClose }: EntityDrawerProps) {
         {tab === 'moves' ? <MovesTab product={p} /> : null}
         {tab === 'sales' ? <SalesTab product={p} /> : null}
       </Drawer>
+      {labels ? <ProductLabels product={p} onClose={() => setLabels(false)} /> : null}
       {editing ? <ProductForm product={p} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} /> : null}
       {pricing ? <PriceModal product={p} onClose={() => setPricing(false)} /> : null}
       {counting ? <CountModal preset={{ productId: p.id }} onClose={() => setCounting(false)} /> : null}

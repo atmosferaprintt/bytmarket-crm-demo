@@ -1,0 +1,6 @@
+.label-controls{display:flex;flex-direction:column;gap:12px;margin-bottom:16px}
+.label-preview{overflow:auto;margin:16px 0;padding:16px;background:var(--sub)}
+.product-label{width:58mm;height:40mm;padding:2mm;background:#fff;color:#000;font-family:Arial,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:space-between;overflow:hidden}
+.label-name{font-size:8pt;line-height:1.15;height:9mm;overflow:hidden;overflow-wrap:anywhere;width:100%;text-align:center;font-weight:700}
+.product-label svg{display:block;width:44mm;max-height:23mm;flex:none}
+.label-sku{font-size:7pt;line-height:1.1;text-align:center;white-space:nowrap}
