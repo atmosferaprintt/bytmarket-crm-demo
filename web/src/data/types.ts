@@ -47,7 +47,8 @@ export interface Pack {
   key: PackKey;
   name: string; // «шт», «упак. 6 шт», «коробка 24 шт»
   qty: number; // штук в единице: 1, 6, 24
-  barcode: string; // EAN-13
+  barcode: string; // EAN-8 / EAN-13
+  barcodes?: string[]; // дополнительные коды той же упаковки
 }
 
 export interface ProductGroup {
@@ -165,10 +166,18 @@ export interface StockDocLine {
   reason?: WriteoffReason;
 }
 
+export interface QuickEntryLine { productId: ID; qty: number; expectedQty: number }
+export interface QuickEntryDraft {
+  id: string; actorId: ID; version: number; lines: QuickEntryLine[];
+  current?: { productId: ID; qty: string; expectedQty: number };
+  scan?: string; updatedAt: ISODateTime;
+}
+
 export interface StockDoc {
   id: ID;
   number: number;
   kind: StockDocKind;
+  quickEntryDraftId?: string;
   at: ISODateTime;
   authorId: ID;
   from: LocationKey | null;
@@ -700,6 +709,7 @@ export interface DB {
   quarantine: QuarantineItem[];
   movements: Movement[];
   stockDocs: StockDoc[];
+  quickEntryDrafts?: QuickEntryDraft[];
   clients: Client[];
   promos: Promo[];
   priceChanges: PriceChange[];

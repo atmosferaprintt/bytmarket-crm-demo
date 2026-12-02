@@ -1,3 +1,4 @@
+import { productBarcodes } from './barcodes';
 import type { DB, Product } from './types';
 import type { OpCtx, OpResult } from './opkit';
 import { arr, audit, fail, nextId, obj, requireRole, text } from './opkit';
@@ -11,7 +12,7 @@ export function importCatalog(db: DB, payload: unknown, ctx: OpCtx, create: (db:
   const rows = arr(p.rows, 'Товары', 1, 1500);
   const draft = structuredClone(db);
   const imported = new Set(draft.products.flatMap(x => (x.catalogSources ?? []).map(s => s.key)));
-  const byCode = new Map(draft.products.flatMap(x => x.packs.map(k => [k.barcode, x] as const)));
+  const byCode = new Map(draft.products.flatMap(x => productBarcodes(x).map(k => [k.code, x] as const)));
   const newIds = new Set<string>();
   let added = 0, linked = 0, skipped = 0;
   for (const value of rows) {
@@ -52,7 +53,7 @@ export function importCatalog(db: DB, payload: unknown, ctx: OpCtx, create: (db:
       product = draft.products.find(x => x.id === result.id)!;
       product.catalogSources = [source];
       newIds.add(product.id);
-      for (const pack of product.packs) byCode.set(pack.barcode, product);
+      for (const entry of productBarcodes(product)) byCode.set(entry.code, product);
       added++;
     }
     imported.add(key);

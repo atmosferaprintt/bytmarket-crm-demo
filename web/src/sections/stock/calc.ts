@@ -1,3 +1,4 @@
+import { productBarcodes } from '../../data/barcodes';
 /* Расчёты раздела «Склад»: строки остатков, продажи в день, «мало в магазине», сроки, без движения.
    Всё запоминается по версии базы: пока база не менялась, ничего не пересчитывается. */
 import type { DB, ID, LocationKey, Pack, PackKey, Product, StockDocKind } from '../../data/types';
@@ -209,7 +210,7 @@ export function stockLines(db: DB): StockLine[] {
         flags,
         status,
         statusTitle,
-        search: [p.name, p.sku, brand, ...p.packs.map((x) => x.barcode)].join(' '),
+        search: [p.name, p.sku, brand, ...productBarcodes(p).map(x => x.code)].join(' '),
         shopMove: shopLow ? shopMoveOf(p, info, f, shopMin) : null,
       });
     }
@@ -235,7 +236,7 @@ export function belowMinCount(db: DB): number {
 export function barcodeIndex(db: DB): Map<string, { p: Product; pack: Pack }> {
   return memoDb(db, 'barcodes', () => {
     const m = new Map<string, { p: Product; pack: Pack }>();
-    for (const p of db.products) for (const pk of p.packs) if (pk.barcode) m.set(pk.barcode, { p, pack: pk });
+    for (const p of db.products) for (const { pack, code } of productBarcodes(p)) m.set(code, { p, pack });
     return m;
   });
 }
@@ -243,7 +244,7 @@ export function barcodeIndex(db: DB): Map<string, { p: Product; pack: Pack }> {
 export function productSearchIndex(db: DB): { p: Product; text: string }[] {
   return memoDb(db, 'productSearch', () => {
     const ix = indexes(db);
-    return db.products.map((p) => ({ p, text: norm([p.name, p.sku, ix.brands.get(p.brandId)?.name ?? '', ...p.packs.map((x) => x.barcode)].join(' ')) }));
+    return db.products.map((p) => ({ p, text: norm([p.name, p.sku, ix.brands.get(p.brandId)?.name ?? '', ...productBarcodes(p).map(x => x.code)].join(' ')) }));
   });
 }
 

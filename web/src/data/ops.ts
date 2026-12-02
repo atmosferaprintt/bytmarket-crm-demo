@@ -1,3 +1,5 @@
+import { productBarcodes } from './barcodes';
+import type { QuickEntryDraft, QuickEntryLine } from './types';
 import { fillCatalogBrands } from './brands';
 import { importCatalog } from './catalogImport';
 import { roundMoney } from './money';
@@ -733,7 +735,7 @@ function orderPickScan(db: DB, payload: { orderId: ID; barcode: string; scanId?:
   }
   if (o.state !== 'confirmed') fail('Сканировать можно только подтверждённый заказ');
   if (o.pick === 'picked' && o.pickScans?.length) fail('Сборка уже подтверждена. Сбросьте проверку перед исправлением');
-  const matches = db.products.flatMap((pr) => pr.packs.filter((pk) => pk.barcode === barcode).map((pk) => ({ pr, pk })));
+  const matches = db.products.flatMap((pr) => productBarcodes(pr).filter(entry => entry.code === barcode).map(({ pack: pk }) => ({ pr, pk })));
   if (matches.length === 0) fail('Штрихкод не найден в каталоге');
   if (matches.length !== 1) fail('Штрихкод неоднозначен: исправьте дубли в каталоге');
   const { pr, pk } = matches[0];
@@ -1440,6 +1442,94 @@ function stockCount(db: DB, payload: { location: LocationKey; lines: QtyLine[]; 
   commitStock(db, deltas, ctx, { allowReserveOverOnHand: true });
   const parts = [deltas.length ? `Расхождений: ${deltas.length} поз., излишек ${pcs(diffPos)}, недостача ${pcs(-diffNeg)}` : 'Расхождений нет', ...warn];
   return { id: doc.id, info: parts.join('. ') };
+}
+
+function quickDraftId(value: unknown): string {
+  const id = text(value, 'Идентификатор черновика');
+  if (id.length > 160) fail('Слишком длинный идентификатор черновика');
+  return id;
+}
+
+function quickLines(db: DB, value: unknown, min = 0): QuickEntryLine[] {
+  const seen = new Set<string>();
+  return arr(value, 'Товары', min, 500).map(value => {
+    const line = obj(value), pr = product(db, line.productId);
+    if (!Number.isSafeInteger(line.qty) || !Number.isSafeInteger(line.expectedQty)) fail('Количество должно быть безопасным целым числом');
+    if (seen.has(pr.id)) fail('Товар указан дважды');
+    seen.add(pr.id);
+    return { productId: pr.id, qty: nonNegInt(line.qty, 'Количество'), expectedQty: nonNegInt(line.expectedQty, 'Ожидаемый остаток') };
+  });
+}
+
+type QuickDraftPayload = { draftId: string; expectedVersion: number; lines: QuickEntryLine[]; current?: QuickEntryDraft['current']; scan?: string };
+function quickDraftSave(db: DB, payload: QuickDraftPayload, ctx: OpCtx): OpResult {
+  requireRole(db, ctx, ['warehouse'], 'Быстрый ввод остатков');
+  const p = obj(payload), id = quickDraftId(p.draftId);
+  if (db.stockDocs.some(d => d.quickEntryDraftId === id && d.authorId === ctx.actorId)) fail('Этот черновик уже проведён');
+  const prior = db.quickEntryDrafts?.find(d => d.id === id && d.actorId === ctx.actorId);
+  const version = nonNegInt(p.expectedVersion, 'Версия черновика');
+  if (version !== (prior?.version ?? 0)) fail('Черновик изменён в другом окне. Обновите данные');
+  const lines = quickLines(db, p.lines);
+  let current: QuickEntryDraft['current'];
+  if (p.current !== undefined) {
+    const c = obj(p.current), pr = product(db, c.productId);
+    if (typeof c.qty !== 'string' || !/^\d{0,15}$/.test(c.qty)) fail('Введите целое неотрицательное количество');
+    if (c.qty && !Number.isSafeInteger(Number(c.qty))) fail('Слишком большое количество');
+    current = { productId: pr.id, qty: c.qty, expectedQty: nonNegInt(c.expectedQty, 'Ожидаемый остаток') };
+  }
+  const scan = text(p.scan, 'Штрихкод', false);
+  if (scan.length > 160) fail('Слишком длинный штрихкод');
+  const draft: QuickEntryDraft = { id, actorId: ctx.actorId, version: version + 1, lines, ...(current ? { current } : {}), scan, updatedAt: ctx.at };
+  db.quickEntryDrafts ??= [];
+  if (prior) db.quickEntryDrafts[db.quickEntryDrafts.indexOf(prior)] = draft;
+  else db.quickEntryDrafts.push(draft);
+  return { id };
+}
+
+function quickDraftDelete(db: DB, payload: { draftId: string; expectedVersion: number }, ctx: OpCtx): OpResult {
+  requireRole(db, ctx, ['warehouse'], 'Удалить черновик остатков');
+  const p = obj(payload), id = quickDraftId(p.draftId);
+  const draft = db.quickEntryDrafts?.find(d => d.id === id && d.actorId === ctx.actorId);
+  const version = nonNegInt(p.expectedVersion, 'Версия черновика');
+  if (!draft) return { id };
+  if (draft.version !== version) fail('Черновик изменён в другом окне. Обновите данные');
+  db.quickEntryDrafts!.splice(db.quickEntryDrafts!.indexOf(draft), 1);
+  return { id };
+}
+
+function stockQuickEntry(db: DB, payload: { draftId: string; expectedVersion: number; lines?: QuickEntryLine[]; comment?: string }, ctx: OpCtx): OpResult {
+  requireRole(db, ctx, ['warehouse'], 'Быстрый ввод остатков');
+  const p = obj(payload), id = quickDraftId(p.draftId);
+  const prior = db.stockDocs.find(d => d.quickEntryDraftId === id && d.authorId === ctx.actorId);
+  if (prior) return { id: prior.id, info: 'Этот черновик уже проведён' };
+  const draft = db.quickEntryDrafts?.find(d => d.id === id && d.actorId === ctx.actorId);
+  if (!draft) fail('Сохранённый черновик не найден');
+  if (draft.version !== nonNegInt(p.expectedVersion, 'Версия черновика')) fail('Черновик изменён в другом окне. Обновите данные');
+  const lines = quickLines(db, draft.lines, 1);
+  if (p.lines !== undefined && JSON.stringify(quickLines(db, p.lines, 1)) !== JSON.stringify(lines)) fail('Сначала сохраните изменения черновика');
+  if (draft.current) fail('Завершите ввод текущего товара');
+  for (const line of lines) {
+    if ((stockRow(db, line.productId, 'warehouse')?.onHand ?? 0) !== line.expectedQty) fail(`Остаток товара «${shortName(product(db, line.productId))}» изменился. Обновите черновик`);
+  }
+  const result = stockCount(db, { location: 'warehouse', lines, comment: text(p.comment, 'Комментарий', false) || 'Быстрый ввод остатков' }, ctx);
+  db.stockDocs.find(d => d.id === result.id)!.quickEntryDraftId = id;
+  db.quickEntryDrafts!.splice(db.quickEntryDrafts!.indexOf(draft), 1);
+  return result;
+}
+
+function productBindBarcode(db: DB, payload: { productId: ID; pack: PackKey; qty: number; barcode: string }, ctx: OpCtx): OpResult {
+  requireRole(db, ctx, [], 'Привязать штрихкод');
+  const p = obj(payload), pr = product(db, p.productId);
+  const key = oneOf(p.pack, ['pcs', 'pack', 'box'] as const, 'Упаковка');
+  const pack = pr.packs.find(pk => pk.key === key);
+  if (!pack || pack.qty !== posInt(p.qty, 'Штук в упаковке')) fail('Количество не совпадает с выбранной упаковкой');
+  const barcode = text(p.barcode, 'Штрихкод');
+  if (!isProductBarcode(barcode)) fail('Нужен EAN-8 или EAN-13 с верной контрольной цифрой');
+  if (allBarcodes(db).has(barcode)) fail('Штрихкод уже используется');
+  if ((pack.barcodes?.length ?? 0) >= 100) fail('Достигнут лимит дополнительных штрихкодов');
+  (pack.barcodes ??= []).push(barcode);
+  audit(db, ctx, 'product', pr.id, `Привязан штрихкод ${barcode}: ${pack.qty} шт.`);
+  return { id: pr.id };
 }
 
 function quarantineOf(db: DB, id: unknown): QuarantineItem {
@@ -2467,7 +2557,7 @@ function promoToggle(db: DB, payload: { promoId: ID; active?: boolean }, ctx: Op
 
 function allBarcodes(db: DB, exceptProductId?: ID): Set<string> {
   const s = new Set<string>();
-  for (const p of db.products) if (p.id !== exceptProductId) for (const pk of p.packs) s.add(pk.barcode);
+  for (const p of db.products) if (p.id !== exceptProductId) for (const entry of productBarcodes(p)) s.add(entry.code);
   return s;
 }
 
@@ -2486,8 +2576,16 @@ function parsePacks(db: DB, raw: unknown, exceptProductId?: ID): Pack[] {
     if (!isProductBarcode(barcode)) fail(`Штрихкод ${barcode}: нужен EAN-8 или EAN-13 с верной контрольной цифрой`);
     if (used.has(barcode)) fail(`Штрихкод ${barcode} уже есть у другого товара`);
     used.add(barcode);
+    const previous = exceptProductId ? product(db, exceptProductId).packs.find(pack => pack.key === key) : undefined;
+    if (previous?.barcodes?.length && previous.qty !== qty) fail('Сначала удалите дополнительные штрихкоды перед изменением количества упаковки');
+    const barcodes = pk.barcodes === undefined ? [...(previous?.barcodes ?? [])] : arr(pk.barcodes, 'Дополнительные штрихкоды', 0, 100).map(code => text(code, 'Штрихкод'));
+    for (const code of barcodes) {
+      if (!isProductBarcode(code)) fail('Нужен EAN-8 или EAN-13 с верной контрольной цифрой');
+      if (used.has(code)) fail('Штрихкод уже используется');
+      used.add(code);
+    }
     const name = typeof pk.name === 'string' && pk.name.trim() ? pk.name.trim() : key === 'pcs' ? 'шт' : key === 'pack' ? `упак. ${qty} шт` : `коробка ${qty} шт`;
-    return { key, name, qty, barcode };
+    return { key, name, qty, barcode, ...(barcodes.length ? { barcodes } : {}) };
   });
   if (packs[0].key !== 'pcs') fail('Первая единица — штука');
   if (new Set(packs.map((x) => x.key)).size !== packs.length) fail('Упаковки повторяются');
@@ -3056,6 +3154,9 @@ export const ops = {
   'stock.transfer': stockTransfer,
   'stock.writeoff': stockWriteoff,
   'stock.count': stockCount,
+  'stock.quickEntry': stockQuickEntry,
+  'stock.quickDraft.save': quickDraftSave,
+  'stock.quickDraft.delete': quickDraftDelete,
   'quarantine.release': quarantineRelease,
   'quarantine.writeoff': quarantineWriteoff,
 
@@ -3091,6 +3192,7 @@ export const ops = {
   'catalog.import': (db: DB, payload: unknown, ctx: OpCtx) => importCatalog(db, payload, ctx, productCreate),
   'product.create': productCreate,
   'product.update': productUpdate,
+  'product.bindBarcode': productBindBarcode,
   'product.photo': productPhoto,
   'client.create': clientCreate,
   'client.update': clientUpdate,

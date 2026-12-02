@@ -1,3 +1,4 @@
+import { productBarcodes } from './barcodes';
 /* Поиск товара — один для кассы, склада, заказа, каталога и строки поиска в шапке.
    Понимает русские названия брендов («фейри», «доместос», «тайд»), объём в любой записи («5л», «5 л», «1,3»),
    штрихкод (от 8 цифр — короче цифры считаются объёмом или количеством, а не штрихкодом), артикул.
@@ -73,7 +74,7 @@ export function productHays(db: DB): ProductHay[] {
     const head = [...new Set(normTokens(`${brand} ${short}`))];
     const skuNo = p.sku.replace(/\D/g, '').replace(/^0+/, '');
     const words = [...new Set([...normTokens(`${brand} ${p.name} ${p.variant ?? ''}`), ...(BRAND_ALIASES[brand] ?? []), p.sku.toLowerCase(), p.sku.replace(/\D/g, ''), `#${skuNo}`])];
-    return { p, brand, words, head, first: normTokens(p.name)[0] ?? '', barcodes: p.packs.map((k) => k.barcode).filter(Boolean), sku: p.sku.toLowerCase() };
+    return { p, brand, words, head, first: normTokens(p.name)[0] ?? '', barcodes: productBarcodes(p).map(k => k.code), sku: p.sku.toLowerCase() };
   });
   hayCache.set(db, { n: db.products.length, v: db.meta.version, list, byId: new Map(list.map((h) => [h.p.id, h])) });
   return list;
@@ -84,7 +85,7 @@ export function findByBarcode(db: DB, code: string): { p: Product; pack: Pack } 
   const c = code.trim();
   if (!/^\d{8,14}$/.test(c)) return null;
   for (const h of productHays(db)) {
-    const pk = h.p.packs.find((k) => k.barcode === c);
+    const pk = productBarcodes(h.p).find(k => k.code === c)?.pack;
     if (pk) return { p: h.p, pack: pk };
   }
   return null;

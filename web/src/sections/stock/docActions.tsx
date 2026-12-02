@@ -1,3 +1,4 @@
+import { QuickEntry } from './QuickEntry';
 /* Кнопки документов склада в шапке и хозяин окон: приёмка поставки, приход, перемещение, списание, пересчёт.
    Главная кнопка — «Принять поставку»: список ожидаемых закупок, по выбранной — приёмка. Ручной приход — в «⋯». */
 import { useCallback, useState, type ReactNode } from 'react';
@@ -13,17 +14,17 @@ import { CountModal } from './CountModal';
 
 type Open =
   | { kind: DocKind; preset?: DocPreset }
-  | { kind: 'count'; preset?: undefined }
+  | { kind: 'count' | 'quick'; preset?: undefined }
   | { kind: 'receive'; preset?: undefined }
   | { kind: 'purchase'; id: string; preset?: undefined };
 
-export type OpenKind = DocKind | 'count' | 'receive';
+export type OpenKind = DocKind | 'count' | 'quick' | 'receive';
 
 export function useStockDocs() {
   const [state, setState] = useState<Open | null>(null);
-  const open = useCallback((kind: OpenKind, preset?: DocPreset) => setState(kind === 'count' || kind === 'receive' ? { kind } : { kind, preset }), []);
+  const open = useCallback((kind: OpenKind, preset?: DocPreset) => setState(kind === 'count' || kind === 'quick' || kind === 'receive' ? { kind } : { kind, preset }), []);
   const close = useCallback(() => setState(null), []);
-  const element: ReactNode = !state ? null : state.kind === 'count' ? (
+  const element: ReactNode = !state ? null : state.kind === 'quick' ? <QuickEntry onClose={close} /> : state.kind === 'count' ? (
     <CountModal onClose={close} />
   ) : state.kind === 'receive' ? (
     <ReceiveListModal onClose={close} onPick={(id) => setState({ kind: 'purchase', id })} onManual={() => setState({ kind: 'income' })} />
@@ -41,6 +42,7 @@ export function StockDocButtons({ open, extraMenu = [], primary = true }: { open
   const phone = useNarrow('(max-width: 760px)');
   const receive = can('receivePurchase');
   const menu: MenuItem[] = [
+    { label: 'Указать количество таблицей', icon: <ClipboardCheck />, onClick: () => open('count'), hidden: !can('count') },
     { label: 'Перемещение', icon: <ArrowLeftRight />, onClick: () => open('transfer'), hidden: !phone || !can('transfer') },
     { label: 'Приход без закупки', icon: <PackagePlus />, onClick: () => open('income'), hidden: !can('income') || !receive },
     { label: 'Списание', icon: <Trash2 />, onClick: () => open('writeoff'), hidden: !can('writeoff') },
@@ -54,7 +56,7 @@ export function StockDocButtons({ open, extraMenu = [], primary = true }: { open
             Перемещение
           </Button>
         ) : null}
-        {can('count') ? <Button icon={<ClipboardCheck />} onClick={() => open('count')}>Указать количество</Button> : null}
+        {can('count') ? <Button icon={<ClipboardCheck />} onClick={() => open('quick')}>Быстрый ввод</Button> : null}
         <MoreMenu items={menu} />
       </span>
       {receive ? (

@@ -1,3 +1,4 @@
+import { productBarcodes } from '../../data/barcodes';
 /* Расчёты раздела «Товары»: строки каталога, продажи и движения по товару, наценка.
    Всё запоминается по версии базы: пока база не менялась, повторно не считается. */
 import { useEffect, useState } from 'react';
@@ -150,7 +151,7 @@ export function catalogRows(db: DB): CatalogRow[] {
         expirySoon: line.flags.has('expiring'),
         lastSale: line.flow?.lastSale ?? null,
         idle: line.flags.has('stale'),
-        search: [p.name, p.sku, p.variant ?? '', brand, ...p.packs.map((x) => x.barcode)].join(' '),
+        search: [p.name, p.sku, p.variant ?? '', brand, ...productBarcodes(p).map(x => x.code)].join(' '),
       });
     }
     return rows;
@@ -373,7 +374,7 @@ export function categoryOptions(db: DB, onlyLeaves = false): CategoryOption[] {
 export function barcodeIndex(db: DB): Map<string, Product> {
   return memoDB(db, 'barcodes', () => {
     const m = new Map<string, Product>();
-    for (const p of db.products) for (const pk of p.packs) m.set(pk.barcode, p);
+    for (const p of db.products) for (const { code } of productBarcodes(p)) m.set(code, p);
     return m;
   });
 }
