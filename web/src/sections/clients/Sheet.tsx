@@ -1,3 +1,4 @@
+import { lockPageScroll } from '../../ui/scrollLock';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
@@ -21,11 +22,10 @@ export function Sheet({ title, sub, children, footer, onClose }: { title: ReactN
       close.current();
     };
     window.addEventListener('keydown', h);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockPageScroll();
     return () => {
       window.removeEventListener('keydown', h);
-      document.body.style.overflow = prev;
+      unlock();
     };
   }, []);
 

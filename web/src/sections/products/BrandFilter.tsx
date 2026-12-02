@@ -7,7 +7,7 @@ export default function BrandFilter({ options, value, onChange }: { options: Sel
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
-  const close = () => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus()); };
+  const close = () => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true })); };
   const normalized = query.trim().toLocaleLowerCase('ru').replace(/ё/g, 'е');
   const matches = options.filter(o => o.label.toLocaleLowerCase('ru').replace(/ё/g, 'е').includes(normalized));
   const choose = (next: string) => { onChange(next); close(); };

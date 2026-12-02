@@ -1,3 +1,4 @@
+import { lockPageScroll } from '../ui/scrollLock';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { ChevronsUpDown, ListChecks, PanelLeftClose, PanelLeftOpen, Search, MoreHorizontal, Wallet } from 'lucide-react';
@@ -87,6 +88,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const [tasksOpen, setTasksOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const badges = useNavBadges();
+  useEffect(() => moreOpen ? lockPageScroll() : undefined, [moreOpen]);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {

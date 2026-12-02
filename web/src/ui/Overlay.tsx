@@ -1,3 +1,4 @@
+import { lockPageScroll } from './scrollLock';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
@@ -27,13 +28,7 @@ function useTopEscape(onClose: () => void, layerId: string) {
 }
 
 function useBodyLock() {
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, []);
+  useEffect(() => lockPageScroll(), []);
 }
 
 /** Окно по центру. Закрывается по Esc, крестику и клику по фону. */

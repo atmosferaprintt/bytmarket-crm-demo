@@ -73,3 +73,13 @@
   .modal .prd-pack-row { grid-template-columns: minmax(0, 1fr) 80px 44px; }
   .modal .prd-pack-row > :nth-child(3) { grid-column: 1 / -1; grid-row: 2; }
 }
+/* Keep vertical gestures native; only a dialog's own content traps its scroll. */
+.modal-body, .drawer-body, .cl-sheet-body, .dl-sheet-body {
+  min-height: 0;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 760px) {
+  .app .mobile-more-sheet { max-height: calc(100dvh - 100px - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior-y: contain; }
+  .app .table-scroll, .app .tabs, .app .seg, .app .prd-m-pills { overscroll-behavior-y: auto; }
+}
